@@ -42,7 +42,7 @@ function summarize(rows: Row[]) {
 
 export async function GET() {
   const base = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_ANON_KEY;
   if (!base || !key) return NextResponse.json({ error: "Database connection is not configured." }, { status: 503 });
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
   const rows: Row[] = [];

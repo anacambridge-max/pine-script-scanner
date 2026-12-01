@@ -5,7 +5,7 @@ export const revalidate = 0;
 
 export async function GET() {
   const supabaseUrl = process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const serviceKey = process.env.SUPABASE_ANON_KEY;
   if (!supabaseUrl || !serviceKey) {
     return NextResponse.json({ error: "Supabase server environment variables are not configured." }, { status: 500 });
   }
