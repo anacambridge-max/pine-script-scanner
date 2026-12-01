@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 200), 1), 500);
   const supabaseUrl = process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const serviceKey = process.env.SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !serviceKey) {
     return NextResponse.json({ error: "Supabase server environment variables are not configured." }, { status: 500 });

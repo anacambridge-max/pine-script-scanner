@@ -22,7 +22,7 @@ function istClock(value: unknown): string | null {
 
 export async function GET() {
   const base = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_ANON_KEY;
   if (!base || !key) {
     return NextResponse.json({ error: "Supabase server environment variables are not configured." }, { status: 500 });
   }

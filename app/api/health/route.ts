@@ -5,7 +5,7 @@ export const revalidate = 0;
 
 export async function GET() {
   const base = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_ANON_KEY;
   if (!base || !key) return NextResponse.json({ status: "UNAVAILABLE", error: "Database connection is not configured." }, { status: 503 });
   try {
     const endpoint = new URL(base.replace(/\/$/, "") + "/rest/v1/scanner_heartbeat");

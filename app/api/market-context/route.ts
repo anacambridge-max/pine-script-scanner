@@ -4,7 +4,7 @@ export const revalidate = 0;
 
 export async function GET() {
   const base = process.env.SUPABASE_URL?.replace(/\/$/, "");
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_ANON_KEY;
   if (!base || !key) return NextResponse.json({error: "Market context is not configured."}, {status: 500});
   const today = new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Kolkata"}).format(new Date());
   const endpoint = new URL(`${base}/rest/v1/scanner_market_context`);
