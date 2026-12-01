@@ -173,6 +173,11 @@ class ScannerWorker:
         now = pd.Timestamp.now(tz="Asia/Kolkata")
         age = (now - completed_1m_ts).total_seconds()
         if completed_1m_ts.date() != now.date() or not 60 <= age <= 180:
+            # Log drops so a stale or early bar is visible instead of silent.
+            print(
+                f"[BAR DROPPED] {symbol} bar={completed_1m_ts} age={age:.0f}s "
+                f"(expected 60-180s old, same IST day)"
+            )
             return
 
         for timeframe in (3,):
@@ -698,12 +703,17 @@ class ScannerWorker:
         while self.running:
             try:
                 print("Connecting to Upstox V3 WebSocket...")
+                connected_at = time.monotonic()
                 self.feed.connect()
                 # connect() starts the SDK's websocket thread and returns
                 # immediately. Wait for its actual close event before creating
                 # another streamer; rebuilding immediately causes overlapping
                 # handshakes and Upstox 403 responses.
                 self._wait_for_feed_close()
+                # A session that stayed up for a while was healthy: start the
+                # backoff from the beginning again instead of keeping the max.
+                if time.monotonic() - connected_at >= 300:
+                    reconnect_delay = 20
 
                 if self.running:
                     print(

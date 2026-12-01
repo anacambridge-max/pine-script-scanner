@@ -38,7 +38,8 @@ class PrimeEngine:
         dn = -d.clip(upper=0)
         au = up.ewm(alpha=1/n, adjust=False, min_periods=n).mean()
         ad = dn.ewm(alpha=1/n, adjust=False, min_periods=n).mean()
-        rs = au / ad.replace(0, np.nan)
+        # pandas gives inf for x/0 (all gains -> RSI 100), NaN for 0/0 (flat -> NaN), like Pine.
+        rs = au / ad
         return 100 - 100 / (1 + rs)
 
     @staticmethod

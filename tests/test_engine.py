@@ -44,3 +44,13 @@ def test_complete_daily_extrema_override_partial_minute_boundaries():
     levels = PrimeEngine()._levels(frame, context)
     assert levels["pdh"] == 110
     assert levels["pdl"] == 95
+
+
+def test_rsi_is_100_when_only_gains_and_nan_when_flat():
+    import pandas as pd
+    from engine.prime_engine import PrimeEngine
+
+    rising = pd.Series([float(i) for i in range(1, 40)])
+    assert float(PrimeEngine._rsi(rising, 14).iloc[-1]) == 100.0
+    flat = pd.Series([5.0] * 40)
+    assert pd.isna(PrimeEngine._rsi(flat, 14).iloc[-1])
