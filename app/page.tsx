@@ -883,7 +883,23 @@ export default function Home() {
         .spinner { width:22px; height:22px; border:2px solid #26364d; border-top-color:#4d9cff; border-radius:50%; margin:0 auto 12px; animation:spin .8s linear infinite; } @keyframes spin { to { transform:rotate(360deg); } }
         footer { display:flex; justify-content:space-between; margin-top:10px; padding:0 2px; color:#53647b; font-size:9px; }
         @media (max-width:900px) { .page { padding:16px; } .header,.toolbar,.deskHead,.openingHead { align-items:flex-start; flex-direction:column; } .headerRight { width:100%; justify-content:space-between; } .cards { grid-template-columns:repeat(2,1fr); } .searchBox { width:100%; } .selectorGrid,.deskGrid,.openingContext { grid-template-columns:1fr; } .openingColumns,.outlookGrid { grid-template-columns:1fr; } .outlookPending .outlookRow { display:block; width:100%; border-right:0; } .filingsHead { align-items:flex-start; } .selectorHead { align-items:flex-start; flex-direction:column; } .selectorNote { white-space:normal; } .tableScroll { max-height:calc(100vh - 430px); } .evidenceStats { width:100%; grid-template-columns:repeat(2,1fr); } .detailGroup summary span { display:none; } }
-      `}</style>
+      
+        .topTrades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+        .topTradeCard { border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 14px 16px; display: grid; gap: 6px; }
+        .topTradeCard.buy { border-color: rgba(52,211,153,.45); }
+        .topTradeCard.sell { border-color: rgba(248,113,113,.45); }
+        .topTradeSide { font-size: 11px; letter-spacing: .08em; opacity: .7; }
+        .topTradeCard strong { font-size: 22px; }
+        .topTradeNums { display: flex; gap: 16px; }
+        .topTradeNums span { display: grid; font-size: 12px; opacity: .75; }
+        .topTradeNums b { font-size: 15px; opacity: 1; }
+        .topTradeEmpty { opacity: .5; }
+        .collapsible { margin: 12px 0; }
+        .collapsible > summary { cursor: pointer; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,.04); font-weight: 600; }
+        .moreReasons { display: inline-block; }
+        .moreReasons summary { cursor: pointer; display: inline; opacity: .7; font-size: 12px; }
+        @media (max-width: 640px) { .topTrades { grid-template-columns: 1fr; } }
+`}</style>
     </main>
   );
 }
