@@ -313,6 +313,17 @@ class SupabaseStore:
             )
 
 
+    def upsert_pine_signals(self, rows: list[dict[str, Any]]) -> None:
+        """Insert Pine-port signals; rows that already exist (same unique key) are kept as-is."""
+        if not rows:
+            return
+        self._request(
+            "POST",
+            "pine_signals?on_conflict=trade_date,script,symbol,kind,bar_time",
+            headers={"Prefer": "resolution=ignore-duplicates,return=minimal"},
+            data=json.dumps(rows),
+        )
+
     def get_today_confirmed_signals(self) -> list[dict[str, Any]]:
         """Return today's confirmed signals for one-time sector backfill."""
         day = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()

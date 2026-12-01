@@ -1,0 +1,63 @@
+"""Tests for worker/pine_runner.py: row mapping and the gates that decide when to run.
+
+Full signal logic is covered in tests/test_pine_ports.py. These tests check the
+plumbing: what gets stored, and when the runner stays silent.
+"""
+from datetime import date
+
+import pandas as pd
+
+from worker.pine_runner import PineSignalRunner, build_rows
+
+TODAY = date(2026, 9, 22)
+
+
+def _ts(hhmm: str) -> pd.Timestamp:
+    return pd.Timestamp(f"2026-09-22 {hhmm}").tz_localize("Asia/Kolkata")
+
+
+class _FakeStore:
+    def __init__(self):
+        self.calls = []
+
+    def upsert_pine_signals(self, rows):
+        self.calls.append(rows)
+
+
+def test_build_rows_maps_kinds_and_keeps_only_today():
+    events = [
+        {"kind": "PRIME", "side": "BUY", "ts": _ts("09:25"), "entry": 101.5, "stop": 100.9, "t1": 102.1, "t2": 102.7},
+        {"kind": "S1_BLOCKED", "side": "BUY", "ts": _ts("09:30"), "reasons": "gap"},
+        {"kind": "TOP_PICK", "side": "SELL", "ts": _ts("09:35"), "entry": 99.0, "stop": 99.5},
+        {"kind": "PRIME", "side": "BUY", "ts": pd.Timestamp("2026-09-21 09:25").tz_localize("Asia/Kolkata"), "entry": 1.0},
+    ]
+    rows = build_rows("PXS1", "TEST", events, TODAY)
+    kinds = [r["kind"] for r in rows]
+    assert kinds == ["PRIME BUY", "TOP PICK SELL"]
+    assert rows[0]["entry"] == 101.5 and rows[0]["target2"] == 102.7
+    assert rows[1]["price"] == 99.0
+    assert all(r["trade_date"] == "2026-09-22" and r["script"] == "PXS1" for r in rows)
+
+
+def test_build_rows_morning_buy_labels():
+    events = [
+        {"kind": "S1_BUY", "ts": _ts("09:40"), "entry": 50.0, "stop": 49.5},
+        {"kind": "BOTH", "side": "BUY", "ts": _ts("09:50"), "entry": 50.5, "stop": 49.8, "t1": 51.2, "t2": 51.9},
+    ]
+    rows = build_rows("MORNING", "TEST", events, TODAY)
+    assert [r["kind"] for r in rows] == ["S1 BUY", "BOTH BUY"]
+    assert rows[1]["target1"] == 51.2
+
+
+def test_runner_is_silent_outside_session_or_without_daily_context():
+    store = _FakeStore()
+    runner = PineSignalRunner(store, feed_getter=lambda: None, aggregate=lambda df, m: df,
+                              timeframe_closed=lambda ts, m: True, access_token="x")
+    runner._daily_day = pd.Timestamp.now(tz="Asia/Kolkata").date()  # skip the daily fetch thread
+    late = _ts("15:45")
+    runner.on_minute("TEST", "NSE_FO|TEST", pd.DataFrame(), late)
+    early = _ts("09:10")
+    runner.on_minute("TEST", "NSE_FO|TEST", pd.DataFrame(), early)
+    assert store.calls == []  # outside 09:15-15:30 nothing is written
+    runner.on_minute("TEST", "NSE_FO|TEST", pd.DataFrame(), _ts("10:00"))
+    assert store.calls == []  # no daily context for this instrument yet
