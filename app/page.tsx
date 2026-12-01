@@ -357,7 +357,7 @@ export default function Home() {
           const rows = articleOutlooks.filter(row => row.direction === direction);
           return <div className="outlookColumn" key={direction}><div className={`outlookTitle ${direction === "BUY" ? "up" : "down"}`}>{direction === "BUY" ? "POSSIBLE BUYING" : "POSSIBLE SELLING"}<span>{rows.length}</span></div>
             {rows.length ? rows.map(row => <div className="outlookRow" key={row.symbol}>
-              <div className="outlookName"><strong>{row.symbol}</strong><span className={row.confirmed ? "outlookConfirmed" : "outlookWatch"}>{row.confirmed ? `${direction} CONFIRMED` : "WATCH ONLY"}</span><b>{row.score}/4 clues</b></div>
+              <div className="outlookName"><strong>{row.symbol}</strong><span className={row.confirmed ? "outlookConfirmed" : "outlookWatch"}>{row.confirmed ? `${direction} 3M BREAK` : "WATCH ONLY"}</span><b>{row.score}/4 clues</b></div>
               <div className="outlookClues">{row.clues.map(clue => <span key={clue}>{clue}</span>)}</div>
               <small className="outlookMeta">{row.sources.join(" + ")} · Missing: {row.missing.join(", ") || "none"}{row.articles[0] && <a href={row.articles[0].url} target="_blank" rel="noreferrer" title={row.articles[0].title}>Source ↗</a>}</small>
             </div>) : <div className="deskEmpty">No article stock has enough {direction === "BUY" ? "buying" : "selling"} evidence yet.</div>}
@@ -410,7 +410,7 @@ export default function Home() {
         <div className="selectorHead">
           <div>
             <strong>INTRADAY TRADE SELECTOR</strong>
-            <span>Up to 10 per side from matching confirmed signals · matched clues first, then setup quality · verify current chart before entry</span>
+            <span>Up to 10 per side from matching confirmed signals · matched clues first, then setup quality · verify current chart before entry. CLEAN SETUP = strong candle (body ≥65%, close ≥80%), SL ≤2%, RVOL ≥2×. REVIEW SETUP = any other case, check the chart first.</span>
           </div>
           <div className="selectorNote">Priority: pre-market/opening/sector/news-OI matches → candle quality → SL distance → volume</div>
         </div>
