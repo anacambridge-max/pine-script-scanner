@@ -199,7 +199,7 @@ export default function Home() {
     loadPreMarketStudy();
     loadMarketContext();
     loadPerformance();
-    const timer = window.setInterval(loadSignals, 5000);
+    const timer = window.setInterval(loadSignals, 15000);
     const healthTimer = window.setInterval(loadHealth, 15000);
     const hotTimer = window.setInterval(loadHotStocks, 30000);
     const preMarketTimer = window.setInterval(loadPreMarketStudy, 30000);
@@ -334,6 +334,25 @@ export default function Home() {
         <div className="headerRight"><div className="marketBadge" title={health.last_run_at ? "Worker heartbeat " + timeFmt(health.last_run_at) : "No verified worker heartbeat"}><span className="pulse" style={{background: health.status === "LIVE" ? "#25ce8d" : "#f5b85c", boxShadow: "none"}} /> {health.status === "LIVE" ? "FEED LIVE" : "WORKER " + health.status}</div><div className="refreshText">Auto refresh <b>5s</b></div></div>
       </header>
 
+      <section className="topTrades" aria-label="Top confirmed trades">
+        {[{side: "BUY", item: topBuys[0]}, {side: "SELL", item: topSells[0]}].map(({side, item}) => (
+          <div key={side} className={`topTradeCard ${side.toLowerCase()}`}>
+            <span className="topTradeSide">TOP {side}</span>
+            {item ? (
+              <>
+                <strong>{item.signal.symbol}</strong>
+                <div className="topTradeNums">
+                  <span>Entry<b>{item.signal.entry == null ? "—" : fmt(item.signal.entry)}</b></span>
+                  <span>SL<b>{item.signal.entry && item.signal.stop_loss ? `${fmt(Math.abs(item.signal.entry - item.signal.stop_loss) / item.signal.entry * 100)}%` : "—"}</b></span>
+                  <span>T1<b>{item.signal.target1 == null ? "—" : fmt(item.signal.target1)}</b></span>
+                </div>
+                <small>{item.tier}</small>
+              </>
+            ) : <span className="topTradeEmpty">—</span>}
+          </div>
+        ))}
+      </section>
+
       <section className="cards">
         <div className="card"><div className="cardTop"><span>CONFIRMED TODAY</span><span className="miniIcon">◷</span></div><strong>{signals.length}</strong><small>3-minute signals</small></div>
         <div className="card buy"><div className="cardTop"><span>BUY CONFIRMED</span><span className="miniIcon">↗</span></div><strong>{buys}</strong><small>PDH close-break</small></div>
@@ -351,6 +370,8 @@ export default function Home() {
         <small className="openingNote openingFooter">Minimum: 3× relative opening volume, 35% candle body, directional close near the candle edge and 0.5% move from previous close. Gap-led exception: ≥2% same-direction gap, ≥10× volume, ≥30% body and ≥65% directional close. Scores rank observed setups, not future returns. Volume alone cannot identify institutional buying.</small>
       </section>
 
+      <details className="collapsible">
+      <summary>Article watch (Buying &amp; selling) — click to open</summary>
       <section className="filingsPanel" aria-label="Daily article stock movement outlook">
         <div className="filingsHead"><div><span className="deskKicker">TODAY’S ARTICLE STOCKS · MONEYCONTROL + UPSTOX</span><h2>Buying &amp; selling watch</h2><p>All article stocks in the F&amp;O scanner universe are checked against pre-market, opening volume and price, sector, and timely news/OI. Only the scanner’s 3-minute rule confirms a signal.</p></div><span className="filingsCount">{articleOutlooks.length} stocks assessed</span></div>
         {articleOutlooks.length ? <><div className="outlookGrid">{(["BUY", "SELL"] as const).map(direction => {
@@ -372,6 +393,7 @@ export default function Home() {
         </div><p className="outlookFoot">All {articleOutlooks.length} matched article stocks are shown. A tilt needs more evidence before it becomes a directional watch; the four clues are not a probability or a trade recommendation.</p></>
           : <div className="filingsEmpty">No same-day Moneycontrol or Upstox article has matched the scanner universe yet. The worker checks publisher pages every 15 minutes.</div>}
       </section>
+      </details>
 
       <section className="desk" aria-label="Scanner decision overview">
         <div className="deskHead"><div><span className="deskKicker">TODAY AT A GLANCE</span><h2>Movement watch & confirmations</h2><p>Pre-market rows are watch candidates. Only a completed 3-minute break is a confirmed signal.</p></div><div className={health.status === "LIVE" ? "statusChip live" : "statusChip"}>{health.status === "LIVE" ? "● LIVE WORKER" : "● WORKER " + health.status}<small>Heartbeat {timeFmt(health.last_run_at)} IST</small></div></div>
@@ -381,13 +403,16 @@ export default function Home() {
         </div>
       </section>
 
+      <details className="collapsible">
+      <summary>Measured outcomes (30 days) — click to open</summary>
       <section className="evidence" aria-label="Measured scanner outcomes"><div><span className="deskKicker">MEASURED OUTCOMES · LAST 30 DAYS</span><h2>Signal evidence</h2><p>Forward returns use completed 1-minute candles after confirmation. Scores rank setups, not win probabilities.</p></div>{performance ? <div className="evidenceStats"><div><b>{performance.complete}</b><span>complete / {performance.tracked} tracked</span></div><div><b>{performance.firstHit.target} / {performance.firstHit.stop}</b><span>target first / stop first</span></div><div><b>{performance.medianReturnPct["60"] == null ? "—" : `${performance.medianReturnPct["60"]}%`}</b><span>median 60-min directional return</span></div><div><b>{performance.firstHit.ambiguous}</b><span>ambiguous OHLC bars</span></div></div> : <div className="deskEmpty">Outcome history is not available yet.</div>}{performance && <div className="scoreBands"><b>Score bands · 60-min median</b>{performance.scoreBands.map(band => <span key={band.label}>{band.label}: {band.sample} signals · {band.medianReturn60Pct == null ? "—" : `${band.medianReturn60Pct}%`}</span>)}</div>}<small className="evidenceNote">{performance && !performance.sufficientSample ? "Small sample: wait for at least 30 completed, prospectively measured signals before judging accuracy." : "Historical rows without prospective candle tracking are excluded."}</small></section>
+      </details>
 
       <section className="toolbar">
         <div className="toolbarLeft">
           <div className="tabs">{(["ALL", "BUY", "SELL"] as const).map((item) => (
             <button key={item} className={filter === item ? "tab active" : "tab"} onClick={() => setFilter(item)}>
-              {item === "ALL" ? "ALL TODAY" : item === "BUY" ? "BUY CONFIRMED" : "SELL CONFIRMED"}
+              {item === "ALL" ? "ALL" : item}
             </button>
           ))}</div>
           <div className="modePill" title="New signals require strong candle, range expansion and EMA alignment. Scores are setup rankings, not win probabilities."><span className="greenDot" /> F&O · 3M · FIRST BREAK · 2× VOL</div>
@@ -427,8 +452,8 @@ export default function Home() {
                     {sectorBadge(item.signal.symbol, item.signal.signal_type)}{patternBadge(item.signal)}{articleBadge(item.signal.symbol, item.signal.signal_time)}
                     <small>{item.signal.metadata?.company_name ?? item.signal.symbol}</small>
                   </div>
-                  <div className="selectorReasons"><span className="alignmentChip">{alignmentFor(item.signal).count}/4 clues</span>{alignmentFor(item.signal).labels.map(label => <span key={label}>{label}</span>)}{item.reasons.map((reason) => <span key={reason}>{reason}</span>)}</div>
-                  <div className="selectorScore buyScore">{item.tier}</div>
+                  <div className="selectorReasons"><span className="alignmentChip" title="Clues = matching evidence from pre-market, opening, sector and news/OI. 4 is strongest.">{alignmentFor(item.signal).count}/4 clues</span>{alignmentFor(item.signal).labels.map(label => <span key={label}>{label}</span>)}{item.reasons.filter(reason => !reason.toLowerCase().includes("unavailable")).slice(0, 3).map((reason) => <span key={reason}>{reason}</span>)}{item.reasons.filter(reason => !reason.toLowerCase().includes("unavailable")).length > 3 && <details className="moreReasons"><summary>+{item.reasons.length - 3} more</summary>{item.reasons.slice(3).map((reason) => <span key={reason}>{reason}</span>)}</details>}</div>
+                  <div className="selectorScore buyScore" title="CLEAN = strong candle, SL ≤2%, RVOL ≥2×. REVIEW = check the chart first.">{item.tier}</div>
                 </div>
               ))}
           </div>
@@ -444,7 +469,7 @@ export default function Home() {
                     {sectorBadge(item.signal.symbol, item.signal.signal_type)}{patternBadge(item.signal)}{articleBadge(item.signal.symbol, item.signal.signal_time)}
                     <small>{item.signal.metadata?.company_name ?? item.signal.symbol}</small>
                   </div>
-                  <div className="selectorReasons"><span className="alignmentChip">{alignmentFor(item.signal).count}/4 clues</span>{alignmentFor(item.signal).labels.map(label => <span key={label}>{label}</span>)}{item.reasons.map((reason) => <span key={reason}>{reason}</span>)}</div>
+                  <div className="selectorReasons"><span className="alignmentChip" title="Clues = matching evidence from pre-market, opening, sector and news/OI. 4 is strongest.">{alignmentFor(item.signal).count}/4 clues</span>{alignmentFor(item.signal).labels.map(label => <span key={label}>{label}</span>)}{item.reasons.filter(reason => !reason.toLowerCase().includes("unavailable")).slice(0, 3).map((reason) => <span key={reason}>{reason}</span>)}{item.reasons.filter(reason => !reason.toLowerCase().includes("unavailable")).length > 3 && <details className="moreReasons"><summary>+{item.reasons.length - 3} more</summary>{item.reasons.slice(3).map((reason) => <span key={reason}>{reason}</span>)}</details>}</div>
                   <div className="selectorScore sellScore">{item.tier}</div>
                 </div>
               ))}
@@ -858,7 +883,23 @@ export default function Home() {
         .spinner { width:22px; height:22px; border:2px solid #26364d; border-top-color:#4d9cff; border-radius:50%; margin:0 auto 12px; animation:spin .8s linear infinite; } @keyframes spin { to { transform:rotate(360deg); } }
         footer { display:flex; justify-content:space-between; margin-top:10px; padding:0 2px; color:#53647b; font-size:9px; }
         @media (max-width:900px) { .page { padding:16px; } .header,.toolbar,.deskHead,.openingHead { align-items:flex-start; flex-direction:column; } .headerRight { width:100%; justify-content:space-between; } .cards { grid-template-columns:repeat(2,1fr); } .searchBox { width:100%; } .selectorGrid,.deskGrid,.openingContext { grid-template-columns:1fr; } .openingColumns,.outlookGrid { grid-template-columns:1fr; } .outlookPending .outlookRow { display:block; width:100%; border-right:0; } .filingsHead { align-items:flex-start; } .selectorHead { align-items:flex-start; flex-direction:column; } .selectorNote { white-space:normal; } .tableScroll { max-height:calc(100vh - 430px); } .evidenceStats { width:100%; grid-template-columns:repeat(2,1fr); } .detailGroup summary span { display:none; } }
-      `}</style>
+      
+        .topTrades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+        .topTradeCard { border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 14px 16px; display: grid; gap: 6px; }
+        .topTradeCard.buy { border-color: rgba(52,211,153,.45); }
+        .topTradeCard.sell { border-color: rgba(248,113,113,.45); }
+        .topTradeSide { font-size: 11px; letter-spacing: .08em; opacity: .7; }
+        .topTradeCard strong { font-size: 22px; }
+        .topTradeNums { display: flex; gap: 16px; }
+        .topTradeNums span { display: grid; font-size: 12px; opacity: .75; }
+        .topTradeNums b { font-size: 15px; opacity: 1; }
+        .topTradeEmpty { opacity: .5; }
+        .collapsible { margin: 12px 0; }
+        .collapsible > summary { cursor: pointer; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,.04); font-weight: 600; }
+        .moreReasons { display: inline-block; }
+        .moreReasons summary { cursor: pointer; display: inline; opacity: .7; font-size: 12px; }
+        @media (max-width: 640px) { .topTrades { grid-template-columns: 1fr; } }
+`}</style>
     </main>
   );
 }
