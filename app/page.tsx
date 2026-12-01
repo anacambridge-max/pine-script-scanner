@@ -113,6 +113,7 @@ export default function Home() {
   const [hotError, setHotError] = useState("");
   const [preMarketError, setPreMarketError] = useState("");
   const [health, setHealth] = useState<{status: string; last_run_at: string | null; universe_count: number}>({status: "CHECKING", last_run_at: null, universe_count: 0});
+  const [pineSignals, setPineSignals] = useState<{id: number; script: "PXS1" | "MORNING"; symbol: string; kind: string; bar_time: string; price: number | null; entry: number | null; stop_loss: number | null; target1: number | null; target2: number | null; note: string | null}[]>([]);
   const [performance, setPerformance] = useState<{tracked:number; complete:number; pending:number; firstHit:{target:number;stop:number;ambiguous:number;neither:number}; medianReturnPct:Record<string,number|null>; scoreBands:Array<{label:string;sample:number;medianReturn60Pct:number|null}>; sufficientSample:boolean} | null>(null);
 
   async function loadPerformance() {
@@ -177,6 +178,16 @@ export default function Home() {
     }
   }
 
+  async function loadPineSignals() {
+    try {
+      const response = await fetch("/api/pine-signals", { cache: "no-store" });
+      const payload = await response.json();
+      if (response.ok) setPineSignals(payload.signals ?? []);
+    } catch {
+      // Keep the last good rows; the panel shows an empty state if nothing ever loads.
+    }
+  }
+
   async function loadSignals() {
     try {
       const response = await fetch("/api/signals?limit=500", { cache: "no-store" });
@@ -200,6 +211,8 @@ export default function Home() {
     loadMarketContext();
     loadPerformance();
     const timer = window.setInterval(loadSignals, 15000);
+    loadPineSignals();
+    const pineTimer = window.setInterval(loadPineSignals, 15000);
     const healthTimer = window.setInterval(loadHealth, 15000);
     const hotTimer = window.setInterval(loadHotStocks, 30000);
     const preMarketTimer = window.setInterval(loadPreMarketStudy, 30000);
@@ -476,6 +489,35 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {(["PXS1", "MORNING"] as const).map(script => {
+        const rows = pineSignals.filter(row => row.script === script);
+        const title = script === "PXS1" ? "PRIME × S1 · 5m (TradingView port)" : "MORNING MOVERS FIX · 5m (TradingView port)";
+        const hint = script === "PXS1" ? "PRIME, S1 BUY, TOP PICK, W, EVENING_W" : "PRIME, S1 BUY, BOTH, EVENING_W";
+        return (
+          <section key={script} className="pinePanel" aria-label={title}>
+            <div className="pinePanelHead"><strong>{title}</strong><span>{rows.length} signals</span></div>
+            <small className="pinePanelHint">{hint} · verify against TradingView before entry</small>
+            {rows.length === 0 ? (
+              <div className="selectorEmpty">No signals yet today. Rows appear once the worker writes them.</div>
+            ) : (
+              <div className="pineRows">
+                {rows.map(row => (
+                  <div key={row.id} className={`pineRow ${row.kind.toLowerCase().replace(/\s+/g, "-")}`}>
+                    <span className="pineTime">{new Date(row.bar_time).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false})}</span>
+                    <strong>{row.symbol}</strong>
+                    <span className="pineKind" title={row.note ?? ""}>{row.kind}</span>
+                    <span>Entry <b>{row.entry == null ? "—" : fmt(row.entry)}</b></span>
+                    <span>SL <b>{row.stop_loss == null ? "—" : fmt(row.stop_loss)}</b></span>
+                    <span>T1 <b>{row.target1 == null ? "—" : fmt(row.target1)}</b></span>
+                    <span>T2 <b>{row.target2 == null ? "—" : fmt(row.target2)}</b></span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
 
       <details className="detailGroup"><summary>Explore detailed studies <span>Hot stocks · technical watch · pre-market · cross-section</span></summary>
       <section className="watchlistWrap hotStocksWrap">
@@ -898,6 +940,17 @@ export default function Home() {
         .collapsible > summary { cursor: pointer; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,.04); font-weight: 600; }
         .moreReasons { display: inline-block; }
         .moreReasons summary { cursor: pointer; display: inline; opacity: .7; font-size: 12px; }
+
+        .pinePanel { margin: 14px 0; padding: 14px 16px; border: 1px solid rgba(255,255,255,.12); border-radius: 14px; }
+        .pinePanelHead { display: flex; justify-content: space-between; gap: 12px; }
+        .pinePanelHint { display: block; opacity: .65; margin: 4px 0 10px; }
+        .pineRows { display: grid; gap: 6px; }
+        .pineRow { display: grid; grid-template-columns: 56px 1fr 1.2fr repeat(4, auto); gap: 10px; align-items: center; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.03); }
+        .pineRow.both { background: rgba(52,211,153,.12); }
+        .pineRow.top-pick { background: rgba(250,204,21,.12); }
+        .pineTime { opacity: .7; }
+        .pineKind { font-size: 11px; letter-spacing: .04em; opacity: .85; }
+        @media (max-width: 640px) { .pineRow { grid-template-columns: 1fr 1fr; } }
         @media (max-width: 640px) { .topTrades { grid-template-columns: 1fr; } }
 `}</style>
     </main>
