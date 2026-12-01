@@ -365,6 +365,34 @@ export default function Home() {
           </div>
         ))}
       </section>
+      {(["PXS1", "MORNING"] as const).map(script => {
+        const rows = pineSignals.filter(row => row.script === script);
+        const title = script === "PXS1" ? "PRIME × S1 · 5m (TradingView port)" : "MORNING MOVERS FIX · 5m (TradingView port)";
+        const hint = script === "PXS1" ? "PRIME, S1 BUY, TOP PICK, W, EVENING_W" : "PRIME, S1 BUY, BOTH, EVENING_W";
+        return (
+          <section key={script} className="pinePanel" aria-label={title}>
+            <div className="pinePanelHead"><strong>{title}</strong><span>{rows.length} signals</span></div>
+            <small className="pinePanelHint">{hint} · verify against TradingView before entry</small>
+            {rows.length === 0 ? (
+              <div className="selectorEmpty">No signals yet today. Rows appear once the worker writes them.</div>
+            ) : (
+              <div className="pineRows">
+                {rows.map(row => (
+                  <div key={row.id} className={`pineRow ${row.kind.toLowerCase().replace(/\s+/g, "-")}`}>
+                    <span className="pineTime">{new Date(row.bar_time).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false})}</span>
+                    <strong>{row.symbol}</strong>
+                    <span className="pineKind" title={row.note ?? ""}>{row.kind}</span>
+                    <span>Entry <b>{row.entry == null ? "—" : fmt(row.entry)}</b></span>
+                    <span>SL <b>{row.stop_loss == null ? "—" : fmt(row.stop_loss)}</b></span>
+                    <span>T1 <b>{row.target1 == null ? "—" : fmt(row.target1)}</b></span>
+                    <span>T2 <b>{row.target2 == null ? "—" : fmt(row.target2)}</b></span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
 
       <section className="cards">
         <div className="card"><div className="cardTop"><span>CONFIRMED TODAY</span><span className="miniIcon">◷</span></div><strong>{signals.length}</strong><small>3-minute signals</small></div>
@@ -489,35 +517,6 @@ export default function Home() {
           </div>
         </div>
       </section>
-
-      {(["PXS1", "MORNING"] as const).map(script => {
-        const rows = pineSignals.filter(row => row.script === script);
-        const title = script === "PXS1" ? "PRIME × S1 · 5m (TradingView port)" : "MORNING MOVERS FIX · 5m (TradingView port)";
-        const hint = script === "PXS1" ? "PRIME, S1 BUY, TOP PICK, W, EVENING_W" : "PRIME, S1 BUY, BOTH, EVENING_W";
-        return (
-          <section key={script} className="pinePanel" aria-label={title}>
-            <div className="pinePanelHead"><strong>{title}</strong><span>{rows.length} signals</span></div>
-            <small className="pinePanelHint">{hint} · verify against TradingView before entry</small>
-            {rows.length === 0 ? (
-              <div className="selectorEmpty">No signals yet today. Rows appear once the worker writes them.</div>
-            ) : (
-              <div className="pineRows">
-                {rows.map(row => (
-                  <div key={row.id} className={`pineRow ${row.kind.toLowerCase().replace(/\s+/g, "-")}`}>
-                    <span className="pineTime">{new Date(row.bar_time).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false})}</span>
-                    <strong>{row.symbol}</strong>
-                    <span className="pineKind" title={row.note ?? ""}>{row.kind}</span>
-                    <span>Entry <b>{row.entry == null ? "—" : fmt(row.entry)}</b></span>
-                    <span>SL <b>{row.stop_loss == null ? "—" : fmt(row.stop_loss)}</b></span>
-                    <span>T1 <b>{row.target1 == null ? "—" : fmt(row.target1)}</b></span>
-                    <span>T2 <b>{row.target2 == null ? "—" : fmt(row.target2)}</b></span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
 
       <details className="detailGroup"><summary>Explore detailed studies <span>Hot stocks · technical watch · pre-market · cross-section</span></summary>
       <section className="watchlistWrap hotStocksWrap">
