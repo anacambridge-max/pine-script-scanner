@@ -1,0 +1,238 @@
+"""Runs the two Pine ports on live 5-minute candles and stores their signals.
+
+Scripts:
+  PXS1    -> engine.pxs1_confluence.run_pxs1     (PRIME x S1 Confluence + W)
+  MORNING -> engine.morning_prime_s1.run_morning_buy (NSE Morning Movers, BUY side)
+
+Flow, per instrument, on every completed 5-minute candle during the session:
+  1. Take the instrument's 1-minute bars, aggregate to 5m (complete candles only).
+  2. Run both ports over the recent 5m history with the stock's completed-day
+     context (DailyContext, built once per day from Upstox daily candles).
+  3. Store today's events in `pine_signals`. Writes are idempotent (upsert on the
+     table's unique key), so a restart or a missed candle is repaired on the next run.
+
+NIFTY 50 (5m) is fetched over REST and cached for about four minutes. Both ports
+use it for the NIFTY-alignment filter on S1.
+
+Nothing here touches the existing 3m engine. Any failure is caught by the caller.
+"""
+from __future__ import annotations
+
+import math
+import threading
+from datetime import date, timedelta
+from typing import Any, Callable
+
+import pandas as pd
+import requests
+
+from engine.morning_prime_s1 import run_morning_buy
+from engine.pine_common import IST, DailyContext
+from engine.pxs1_confluence import run_pxs1
+
+NIFTY_KEY = "NSE_INDEX|Nifty 50"
+NIFTY_CACHE_SECONDS = 240
+LOOKBACK_CALENDAR_DAYS = 12      # 5m history given to the ports (warm-up for EMA20/ATR)
+SESSION_START = (9, 15)
+SESSION_END = (15, 30)
+
+
+def _num(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(x) else x
+
+
+def _kind_label(event: dict[str, Any]) -> str | None:
+    """Map an engine event to the label shown in the dashboard panel.
+
+    Returns None for events we do not store (for example S1_BLOCKED, which is noise).
+    """
+    kind = event.get("kind")
+    side = event.get("side", "BUY")
+    if kind == "PRIME":
+        return f"PRIME {side}"
+    if kind == "S1_SIGNAL":
+        return f"S1 {side}"
+    if kind == "S1_BUY":
+        return "S1 BUY"
+    if kind == "TOP_PICK":
+        return f"TOP PICK {side}"
+    if kind == "BOTH":
+        return "BOTH BUY"
+    if kind == "EVENING_W":
+        return "EVENING_W"
+    return None
+
+
+def build_rows(script: str, symbol: str, events: list[dict[str, Any]], trade_date: date) -> list[dict[str, Any]]:
+    """Turn engine events for one symbol into `pine_signals` rows (today only)."""
+    rows: list[dict[str, Any]] = []
+    for event in events:
+        ts = pd.Timestamp(event["ts"])
+        if ts.tzinfo is None:
+            ts = ts.tz_localize(IST)
+        if ts.date() != trade_date:
+            continue
+        kind = _kind_label(event)
+        if kind is None:
+            continue
+        note = event.get("note") or event.get("route") or event.get("reasons") or event.get("warnings")
+        rows.append({
+            "trade_date": trade_date.isoformat(),
+            "script": script,
+            "symbol": symbol,
+            "kind": kind,
+            "bar_time": ts.isoformat(),
+            "price": _num(event.get("entry")),
+            "entry": _num(event.get("entry")),
+            "stop_loss": _num(event.get("stop")),
+            "target1": _num(event.get("t1")),
+            "target2": _num(event.get("t2")),
+            "note": str(note) if note else None,
+        })
+    return rows
+
+
+def _daily_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    x = frame.copy()
+    x["date"] = pd.to_datetime(x["timestamp"]).dt.date
+    return x[["date", "open", "high", "low", "close", "volume"]]
+
+
+class PineSignalRunner:
+    def __init__(
+        self,
+        store: Any,
+        feed_getter: Callable[[], Any],
+        aggregate: Callable[[pd.DataFrame, int], pd.DataFrame],
+        timeframe_closed: Callable[[pd.Timestamp, int], bool],
+        access_token: str,
+    ) -> None:
+        self.store = store
+        self.feed_getter = feed_getter
+        self.aggregate = aggregate
+        self.timeframe_closed = timeframe_closed
+        self.access_token = access_token
+        self.daily: dict[str, DailyContext] = {}
+        self._daily_day: date | None = None
+        self._daily_busy = False
+        self._nifty: pd.DataFrame | None = None
+        self._nifty_at: pd.Timestamp | None = None
+        self._written: set[tuple] = set()
+        self._written_day: date | None = None
+
+    # ------------------------------------------------------------------ daily
+    def _ensure_daily(self, today: date) -> None:
+        if self._daily_day == today or self._daily_busy:
+            return
+        self._daily_busy = True
+
+        def job() -> None:
+            try:
+                feed = self.feed_getter()
+                histories = feed.get_daily_histories(
+                    lookback_days=400, to_date=today - timedelta(days=1)
+                )
+                contexts: dict[str, DailyContext] = {}
+                for key, frame in histories.items():
+                    try:
+                        contexts[key] = DailyContext(_daily_frame(frame))
+                    except Exception as exc:  # one bad stock must not block the rest
+                        print(f"[PINE] daily context failed for {key}: {exc!r}")
+                self.daily = contexts
+                self._daily_day = today
+                print(f"[PINE] daily context ready for {len(contexts)} instruments")
+            except Exception as exc:
+                print(f"[PINE] daily history failed: {exc!r}")
+            finally:
+                self._daily_busy = False
+
+        threading.Thread(target=job, daemon=True, name="pine-daily").start()
+
+    # ------------------------------------------------------------------ nifty
+    def _nifty_5m(self, today: date) -> pd.DataFrame | None:
+        now = pd.Timestamp.now(tz=IST)
+        if self._nifty is not None and self._nifty_at and (now - self._nifty_at).total_seconds() < NIFTY_CACHE_SECONDS:
+            return self._nifty
+        headers = {"Accept": "application/json", "Authorization": f"Bearer {self.access_token}"}
+        encoded = requests.utils.quote(NIFTY_KEY, safe="")
+        from_date = today - timedelta(days=LOOKBACK_CALENDAR_DAYS)
+        urls = [
+            f"https://api.upstox.com/v3/historical-candle/{encoded}/minutes/5/{(today - timedelta(days=1)).isoformat()}/{from_date.isoformat()}",
+            f"https://api.upstox.com/v3/historical-candle/intraday/{encoded}/minutes/5",
+        ]
+        candles: list[list] = []
+        for url in urls:
+            try:
+                response = requests.get(url, headers=headers, timeout=10)
+                response.raise_for_status()
+                candles.extend(response.json().get("data", {}).get("candles", []))
+            except Exception as exc:
+                print(f"[PINE] NIFTY 5m fetch failed ({url.split('/')[-1]}): {exc!r}")
+        rows = []
+        for c in candles:
+            if len(c) < 6:
+                continue
+            rows.append({
+                "ts": pd.to_datetime(c[0], utc=True).tz_convert(IST),
+                "open": float(c[1]), "high": float(c[2]), "low": float(c[3]),
+                "close": float(c[4]), "volume": float(c[5]),
+            })
+        if rows:
+            self._nifty = pd.DataFrame(rows).drop_duplicates("ts").sort_values("ts").reset_index(drop=True)
+            self._nifty_at = now
+        return self._nifty
+
+    # ------------------------------------------------------------------ main
+    def on_minute(self, symbol: str, instrument_key: str, one_minute: pd.DataFrame,
+                  completed_1m_ts: pd.Timestamp) -> None:
+        now = pd.Timestamp.now(tz=IST)
+        today = now.date()
+        self._ensure_daily(today)
+        if self._written_day != today:
+            self._written = set()
+            self._written_day = today
+
+        start = completed_1m_ts.replace(hour=SESSION_START[0], minute=SESSION_START[1], second=0, microsecond=0)
+        end = completed_1m_ts.replace(hour=SESSION_END[0], minute=SESSION_END[1], second=0, microsecond=0)
+        if not (start <= completed_1m_ts <= end):
+            return
+        if not self.timeframe_closed(completed_1m_ts, 5):
+            return
+
+        daily = self.daily.get(instrument_key)
+        if daily is None:
+            return
+
+        frame = self.aggregate(one_minute, 5)
+        if frame.empty:
+            return
+        last = frame.iloc[-1]
+        # The newest 5m candle must be complete and end at this 1m bar.
+        if int(last["source_count"]) != 5 or pd.Timestamp(last["timestamp"]) + pd.Timedelta(minutes=4) != completed_1m_ts:
+            return
+
+        frame = frame[frame["timestamp"].dt.date >= today - timedelta(days=LOOKBACK_CALENDAR_DAYS)]
+        stock = frame.rename(columns={"timestamp": "ts"})[["ts", "open", "high", "low", "close", "volume"]]
+        nifty = self._nifty_5m(today)
+
+        rows: list[dict[str, Any]] = []
+        for script, runner in (("PXS1", run_pxs1), ("MORNING", run_morning_buy)):
+            events = runner(stock, daily, nifty)
+            rows.extend(build_rows(script, symbol, events, today))
+
+        fresh = []
+        for row in rows:
+            key = (row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"])
+            if key not in self._written:
+                fresh.append(row)
+        if fresh:
+            self.store.upsert_pine_signals(fresh)
+            for row in fresh:
+                self._written.add((row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"]))
+            print(f"[PINE] {symbol}: wrote {len(fresh)} signal(s) at {completed_1m_ts:%H:%M}")

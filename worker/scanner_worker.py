@@ -11,6 +11,8 @@ from datetime import timedelta
 
 import pandas as pd
 
+from worker.pine_runner import PineSignalRunner
+
 from engine import PrimeConfig, PrimeEngine
 from worker.instruments import load_fno_stock_instruments
 from worker.next_day_scanner import NextDayScanner
@@ -36,6 +38,13 @@ class ScannerWorker:
             require_follow_through=True, opening_impulse_range_exception=True,
         ))
         self.supabase = SupabaseStore()
+        self.pine = PineSignalRunner(
+            self.supabase,
+            feed_getter=lambda: self.feed,
+            aggregate=self._aggregate_ohlcv,
+            timeframe_closed=self._timeframe_bar_is_closed,
+            access_token=token,
+        )
         self.instruments = load_fno_stock_instruments()
         self.instrument_map = {
             x["instrument_key"]: x.get("trading_symbol") or x["instrument_key"].split("|", 1)[-1]
@@ -179,6 +188,11 @@ class ScannerWorker:
                 f"(expected 60-180s old, same IST day)"
             )
             return
+
+        try:
+            self.pine.on_minute(symbol, instrument_key, one_minute, completed_1m_ts)
+        except Exception as exc:  # Pine ports must never break the live 3m scanner
+            print(f"[PINE ERROR] {symbol}: {exc!r}")
 
         for timeframe in (3,):
             if timeframe != 1 and not self._timeframe_bar_is_closed(
