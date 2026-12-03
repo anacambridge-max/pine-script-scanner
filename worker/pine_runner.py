@@ -19,6 +19,7 @@ Nothing here touches the existing 3m engine. Any failure is caught by the caller
 from __future__ import annotations
 
 import math
+import queue
 import threading
 from datetime import date, timedelta
 from typing import Any, Callable
@@ -125,6 +126,22 @@ class PineSignalRunner:
         self._nifty_at: pd.Timestamp | None = None
         self._written: set[tuple] = set()
         self._written_day: date | None = None
+        self._nifty_busy = False
+        # Supabase writes run on their own thread so a slow network never blocks the feed.
+        self._queue: queue.Queue = queue.Queue(maxsize=5000)
+        threading.Thread(target=self._writer, daemon=True, name="pine-writer").start()
+
+    def _writer(self) -> None:
+        while True:
+            rows = self._queue.get()
+            try:
+                self.store.upsert_pine_signals(rows)
+            except Exception as exc:
+                print(f"[PINE] write failed, will retry on next candle: {exc!r}")
+                for row in rows:
+                    self._written.discard((row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"]))
+            finally:
+                self._queue.task_done()
 
     # ------------------------------------------------------------------ daily
     def _ensure_daily(self, today: date) -> None:
@@ -157,8 +174,21 @@ class PineSignalRunner:
     # ------------------------------------------------------------------ nifty
     def _nifty_5m(self, today: date) -> pd.DataFrame | None:
         now = pd.Timestamp.now(tz=IST)
-        if self._nifty is not None and self._nifty_at and (now - self._nifty_at).total_seconds() < NIFTY_CACHE_SECONDS:
-            return self._nifty
+        stale = not (self._nifty_at and (now - self._nifty_at).total_seconds() < NIFTY_CACHE_SECONDS)
+        if stale and not self._nifty_busy:
+            self._nifty_busy = True
+            threading.Thread(target=self._refresh_nifty, args=(today,), daemon=True, name="pine-nifty").start()
+        return self._nifty
+
+    def _refresh_nifty(self, today: date) -> None:
+        try:
+            self._fetch_nifty(today)
+        finally:
+            self._nifty_busy = False
+
+    def _fetch_nifty(self, today: date) -> None:
+        now = pd.Timestamp.now(tz=IST)
+        self._nifty_at = now  # back off for the cache window even if this attempt fails
         headers = {"Accept": "application/json", "Authorization": f"Bearer {self.access_token}"}
         encoded = requests.utils.quote(NIFTY_KEY, safe="")
         from_date = today - timedelta(days=LOOKBACK_CALENDAR_DAYS)
@@ -185,8 +215,6 @@ class PineSignalRunner:
             })
         if rows:
             self._nifty = pd.DataFrame(rows).drop_duplicates("ts").sort_values("ts").reset_index(drop=True)
-            self._nifty_at = now
-        return self._nifty
 
     # ------------------------------------------------------------------ main
     def on_minute(self, symbol: str, instrument_key: str, one_minute: pd.DataFrame,
@@ -232,7 +260,13 @@ class PineSignalRunner:
             if key not in self._written:
                 fresh.append(row)
         if fresh:
-            self.store.upsert_pine_signals(fresh)
             for row in fresh:
                 self._written.add((row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"]))
-            print(f"[PINE] {symbol}: wrote {len(fresh)} signal(s) at {completed_1m_ts:%H:%M}")
+            try:
+                self._queue.put_nowait(fresh)
+            except queue.Full:
+                print(f"[PINE] write queue full, dropped {len(fresh)} row(s) for {symbol}")
+                for row in fresh:
+                    self._written.discard((row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"]))
+                return
+            print(f"[PINE] {symbol}: queued {len(fresh)} signal(s) at {completed_1m_ts:%H:%M}")
