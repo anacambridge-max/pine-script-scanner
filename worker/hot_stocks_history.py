@@ -4,10 +4,11 @@ import csv, sqlite3
 from pathlib import Path
 from datetime import date, timedelta
 from typing import Iterable, Any
+from worker.paths import data_path
 
 class HotStockHistory:
-    def __init__(self, path: str | Path = "data/hot_stocks_history.sqlite3"):
-        self.path=Path(path); self.path.parent.mkdir(parents=True, exist_ok=True)
+    def __init__(self, path: str | Path | None = None):
+        self.path=Path(path) if path else data_path("hot_stocks_history.sqlite3"); self.path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.path) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS candidates (
               trade_date TEXT NOT NULL, symbol TEXT NOT NULL, list_type TEXT NOT NULL,
@@ -31,7 +32,8 @@ class HotStockHistory:
                   (trade_date,r.get("symbol"),list_type,r.get("technical_score"),r.get("news_score"),
                    r.get("score",r.get("final_score")),r.get("direction"),r.get("news_summary"),
                    r.get("news_source"),r.get("published_ist"),r.get("close")))
-    def export_csv(self, path: str | Path = "data/hot_stocks_history.csv") -> str:
+    def export_csv(self, path: str | Path | None = None) -> str:
+        path = path or data_path("hot_stocks_history.csv")
         with sqlite3.connect(self.path) as db:
             rows=db.execute("SELECT * FROM candidates ORDER BY trade_date DESC,final_score DESC").fetchall()
             headers=[x[0] for x in db.execute("SELECT * FROM candidates LIMIT 0").description]

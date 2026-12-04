@@ -6,3 +6,10 @@ __pycache__/
 *.pyc
 node_modules/
 .next/
+seed.env
+build/
+dist/
+.venv-app/
+*.spec
+build_app.log
+app-build/icon/

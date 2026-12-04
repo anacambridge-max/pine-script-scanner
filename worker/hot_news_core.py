@@ -9,6 +9,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from typing import Any
+from worker.paths import data_path
 
 IST = ZoneInfo("Asia/Kolkata")
 DEFAULT_MAX_AGE_HOURS = 24
@@ -171,8 +172,8 @@ def score_news(text: str, published_at: Any, now: datetime | None = None) -> dic
 
 class SeenNewsStore:
     """SQLite dedup ledger. DB is local runtime state and should not be committed."""
-    def __init__(self, path: str | Path = "data/hot_stocks_news.sqlite3"):
-        self.path=Path(path); self.path.parent.mkdir(parents=True, exist_ok=True)
+    def __init__(self, path: str | Path | None = None):
+        self.path=Path(path) if path else data_path("hot_stocks_news.sqlite3"); self.path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.path) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS seen_news (
                 hash TEXT NOT NULL, stock TEXT NOT NULL, first_seen_date TEXT NOT NULL,
