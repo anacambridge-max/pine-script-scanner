@@ -366,15 +366,15 @@ export default function Home() {
         ))}
       </section>
       {(["PXS1", "MORNING"] as const).map(script => {
-        const rows = pineSignals.filter(row => row.script === script);
+        const rows = pineSignals.filter(row => row.script === script && (script !== "PXS1" || row.kind.startsWith("TOP PICK")));
         const title = script === "PXS1" ? "PRIME × S1 · 5m (TradingView port)" : "MORNING MOVERS FIX · 5m (TradingView port)";
-        const hint = script === "PXS1" ? "PRIME, S1 BUY, TOP PICK, W, EVENING_W" : "PRIME, S1 BUY, BOTH, EVENING_W";
+        const hint = script === "PXS1" ? "TOP PICK only (PRIME + S1 on the same side)" : "PRIME, S1 BUY, BOTH, EVENING_W";
         return (
           <section key={script} className="pinePanel" aria-label={title}>
             <div className="pinePanelHead"><strong>{title}</strong><span>{rows.length} signals</span></div>
             <small className="pinePanelHint">{hint} · verify against TradingView before entry</small>
             {rows.length === 0 ? (
-              <div className="selectorEmpty">No signals yet today. Rows appear once the worker writes them.</div>
+              <div className="selectorEmpty">{script === "PXS1" ? "No TOP PICK yet today." : "No signals yet today. Rows appear once the worker writes them."}</div>
             ) : (
               <div className="pineRows">
                 {rows.map(row => (
