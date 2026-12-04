@@ -30,6 +30,8 @@ class UpstoxV3Feed:
         self._last_emitted_ts: dict[str, pd.Timestamp] = {}
         self._message_count = 0
         self.last_data_at = 0.0
+        self.last_message_at = 0.0
+        self.connected_at = 0.0
         self._last_message_log = 0.0
         self._closed = threading.Event()
 
@@ -70,6 +72,7 @@ class UpstoxV3Feed:
 
     def _on_open(self, *_args: Any) -> None:
         self._closed.clear()
+        self.connected_at = time.time()
         print(
             f"Upstox V3 WebSocket connected; subscribing "
             f"{len(self.instrument_keys)} instruments..."
@@ -113,6 +116,7 @@ class UpstoxV3Feed:
 
     def _on_message(self, message: dict[str, Any]) -> None:
         self._message_count += 1
+        self.last_message_at = time.time()
 
         for instrument_key, feed in (message.get("feeds") or {}).items():
             market_ff = self._find_market_ff(feed)
@@ -390,6 +394,18 @@ class UpstoxV3Feed:
     def connect(self) -> None:
         self._closed.clear()
         self.streamer.connect()
+
+    def force_close(self) -> None:
+        """Drop a connection that looks open but delivers nothing.
+
+        The SDK does not always raise a close event for a silently dead socket,
+        so release the waiter ourselves; ScannerWorker then rebuilds the streamer.
+        """
+        try:
+            self.streamer.disconnect()
+        except Exception:
+            pass
+        self._closed.set()
 
     def wait_until_closed(self, timeout: float = 3600) -> bool:
         """Wait while the SDK owns the active websocket connection."""

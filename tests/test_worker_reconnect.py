@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -8,7 +9,10 @@ from worker.upstox_feed import UpstoxV3Feed
 def test_wait_timeout_does_not_replace_healthy_feed():
     worker = ScannerWorker.__new__(ScannerWorker)
     worker.running = True
-    feed = SimpleNamespace(wait_until_closed=Mock(side_effect=[False, False, True]))
+    feed = SimpleNamespace(
+        wait_until_closed=Mock(side_effect=[False, False, True]),
+        last_message_at=time.time(), connected_at=time.time(),
+    )
     worker.feed = feed
     assert worker._wait_for_feed_close() is True
     assert worker.feed is feed

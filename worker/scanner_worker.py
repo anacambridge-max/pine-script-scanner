@@ -598,10 +598,33 @@ class ScannerWorker:
         except Exception:
             pass
 
+    FEED_SILENCE_LIMIT = 60  # seconds without any websocket message during market hours
+
+    def _feed_is_silent(self) -> bool:
+        """True when the socket is open but has delivered nothing for too long."""
+        clock = pd.Timestamp.now(tz="Asia/Kolkata")
+        from worker.hot_stocks_config import NSE_HOLIDAYS
+        if clock.weekday() >= 5 or clock.date().isoformat() in NSE_HOLIDAYS:
+            return False
+        if not ("09:15" <= clock.strftime("%H:%M") < "15:30"):
+            return False
+        # Silence is measured from the latest of: last message, connect time,
+        # and the market open, so a pre-market quiet period never triggers it.
+        open_ts = clock.replace(hour=9, minute=15, second=0, microsecond=0).timestamp()
+        reference = max(self.feed.last_message_at, self.feed.connected_at, open_ts)
+        return time.time() - reference > self.FEED_SILENCE_LIMIT
+
     def _wait_for_feed_close(self) -> bool:
         """A wait timeout is a healthy connection, not a reconnect request."""
         while self.running:
             if self.feed.wait_until_closed(timeout=1):
+                return True
+            if self._feed_is_silent():
+                print(
+                    f"[FEED WATCHDOG] no websocket message for "
+                    f"{self.FEED_SILENCE_LIMIT}s during market hours; forcing reconnect"
+                )
+                self.feed.force_close()
                 return True
         return False
 
