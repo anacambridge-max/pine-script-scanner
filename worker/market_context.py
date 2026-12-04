@@ -15,6 +15,7 @@ from urllib3.util.retry import Retry
 
 from engine.daily_context import daily_context
 from worker.opening_study import opening_candle_evidence
+from worker.paths import data_path
 
 
 def number(value) -> float | None:
@@ -91,7 +92,7 @@ class MarketContext:
             return []
         day = now.date().isoformat()
         if self.day != day:
-            cache = Path(f"data/market-context-daily-{day}.json")
+            cache = data_path(f"market-context-daily-{day}.json")
             if cache.exists():
                 try:
                     saved = json.loads(cache.read_text())

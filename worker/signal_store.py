@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Lock
 from typing import Any
+from worker.paths import data_path
 
 
 class DailySignalStore:
@@ -16,7 +17,7 @@ class DailySignalStore:
     """
 
     def __init__(self, path: str | None = None):
-        self.path = Path(path or os.getenv("SIGNAL_STORE_PATH", "data/signals.json"))
+        self.path = Path(path or os.getenv("SIGNAL_STORE_PATH") or data_path("signals.json"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = Lock()
 

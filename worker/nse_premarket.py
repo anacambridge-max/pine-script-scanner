@@ -16,6 +16,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import requests
+from worker.paths import data_path
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
@@ -294,8 +295,8 @@ def _score_preopen(row: dict[str, Any]) -> tuple[int, str, list[str]]:
 
 class NSEPreMarketStudy:
     """Collect snapshots from 09:00 to 09:08 IST and retain a daily audit trail."""
-    def __init__(self, db_path: str | Path = "data/nse_premarket.sqlite3"):
-        self.db_path = Path(db_path)
+    def __init__(self, db_path: str | Path | None = None):
+        self.db_path = Path(db_path) if db_path else data_path("nse_premarket.sqlite3")
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.db_path) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS snapshots (
