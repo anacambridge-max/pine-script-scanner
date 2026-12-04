@@ -61,3 +61,32 @@ def test_runner_is_silent_outside_session_or_without_daily_context():
     assert store.calls == []  # outside 09:15-15:30 nothing is written
     runner.on_minute("TEST", "NSE_FO|TEST", pd.DataFrame(), _ts("10:00"))
     assert store.calls == []  # no daily context for this instrument yet
+
+
+def test_feed_watchdog_only_fires_when_silent_in_market_hours(monkeypatch):
+    import time as _time
+    from worker.scanner_worker import ScannerWorker
+
+    class _Feed:
+        last_message_at = 0.0
+        connected_at = 0.0
+
+    worker = ScannerWorker.__new__(ScannerWorker)
+    worker.feed = _Feed()
+
+    def at(hhmm: str):
+        ts = pd.Timestamp(f"2026-12-04 {hhmm}").tz_localize("Asia/Kolkata")  # a Friday
+        monkeypatch.setattr(pd.Timestamp, "now", classmethod(lambda cls, tz=None: ts))
+        monkeypatch.setattr(_time, "time", lambda: ts.timestamp())
+        return ts.timestamp()
+
+    at("09:00")
+    assert worker._feed_is_silent() is False          # before the open
+    now = at("10:00")
+    worker.feed.last_message_at = now - 10
+    assert worker._feed_is_silent() is False          # fresh data
+    worker.feed.last_message_at = now - 120
+    worker.feed.connected_at = now - 300
+    assert worker._feed_is_silent() is True           # silent for 2 minutes
+    at("16:00")
+    assert worker._feed_is_silent() is False          # after the close
