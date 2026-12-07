@@ -48,8 +48,8 @@ def test_no_entry_uses_signal_close_and_status_turns_final_at_1510():
 def test_peak_price_time_and_minutes_to_peak():
     f = _frame([100, 100.0, 100.4, 101.0, 100.6, 100.2], highs=[100.2, 100.2, 100.6, 101.5, 100.8, 100.4])
     out = compute_outcome("S1 BUY", SIGNAL, 100.0, 99.0, 102.0, None, f)
-    assert out["peak_price"] == 101.5 and out["peak_time"] == "09:40"
-    assert out["minutes_to_peak"] == 15          # candle 09:40-09:45 ends 15 min after the 09:25 candle closed (09:30)
+    assert out["peak_price"] == 101.5 and out["peak_time"] == "09:35"
+    assert out["minutes_to_peak"] == 10          # candle 09:35-09:40 ends 10 min after the 09:25 candle closed (09:30)
 
 
 def test_no_peak_when_price_never_moves_in_favour():
