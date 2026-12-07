@@ -24,11 +24,13 @@ export async function GET(request: Request) {
   const endpoint = new URL(supabaseUrl + "/rest/v1/scanner_signals");
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   endpoint.searchParams.set("select", columns);
-  // Dashboard follows the scanner's exact signal window:
-  // 09:15 through 10:00 IST, 3-minute confirmed standard breaks only.
-  // This prevents legacy 1m/5m and later-in-the-day rows from appearing.
-  endpoint.searchParams.set("and", `(signal_time.gte.${today}T09:15:00+05:30,signal_time.lt.${today}T10:00:00+05:30)`);
-  endpoint.searchParams.set("metadata->>timeframe", "eq.3");
+  // Dashboard follows the scanner's exact signal rules: 5-minute confirmed standard breaks of today.
+  // The 09:15-10:00 window is enforced by the engine on the CANDLE time. `signal_time` is when the worker
+  // observed the candle (a late start or a backfill stamps it hours later), so today's rows are selected
+  // by the trading day inside the id ("SYMBOL|5|BUY|YYYY-MM-DD") instead.
+  endpoint.searchParams.set("select", columns);
+  endpoint.searchParams.set("id", `like.*|${today}`);
+  endpoint.searchParams.set("metadata->>timeframe", "eq.5");
   endpoint.searchParams.set("signal_state", "eq.CONFIRMED");
   endpoint.searchParams.set("setup", "eq.STANDARD BREAK");
   endpoint.searchParams.set("order", "signal_time.desc.nullslast");

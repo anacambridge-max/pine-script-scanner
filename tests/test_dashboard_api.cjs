@@ -114,25 +114,25 @@ test('article outlook scores four timely clues without turning mentions into sig
   assert.equal(articleOnly[0].score,0);
 });
 
-test('signal query keeps both IST bounds and confirmed 3m filters', async () => {
+test('signal query selects today by trade day and keeps the confirmed 5m filters', async () => {
   const previous = global.fetch;
   const oldBase = process.env.SUPABASE_URL;
-  const oldKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const oldKey = process.env.SUPABASE_ANON_KEY;
   process.env.SUPABASE_URL = 'https://database.example';
-  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
+  process.env.SUPABASE_ANON_KEY = 'test-key';
   try {
     let query;
     global.fetch = async (url) => { query = new URL(url); return Response.json([]); };
     const response = await route('signals').GET(new Request('https://scanner.example/api/signals?limit=500'));
     assert.equal(response.status, 200);
     const today = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date());
-    assert.equal(query.searchParams.get('and'), `(signal_time.gte.${today}T09:15:00+05:30,signal_time.lt.${today}T10:00:00+05:30)`);
+    assert.equal(query.searchParams.get('id'), `like.*|${today}`);
     assert.equal(query.searchParams.get('signal_state'), 'eq.CONFIRMED');
-    assert.equal(query.searchParams.get('metadata->>timeframe'), 'eq.3');
+    assert.equal(query.searchParams.get('metadata->>timeframe'), 'eq.5');
   } finally {
     global.fetch = previous;
     if (oldBase === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = oldBase;
-    if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
+    if (oldKey === undefined) delete process.env.SUPABASE_ANON_KEY; else process.env.SUPABASE_ANON_KEY = oldKey;
   }
 });
 
