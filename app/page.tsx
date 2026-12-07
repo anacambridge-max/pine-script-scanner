@@ -7,7 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
-import { onBrahmosList, buildConfluence, rankWithBrahmos, PineRow } from "./lib/confluence";
+import { mergeTvSignals, onBrahmosList, buildConfluence, rankWithBrahmos, PineRow } from "./lib/confluence";
 
 type HotStock = {
   id: string; trade_date: string; symbol: string; company_name: string | null;
@@ -476,30 +476,27 @@ export default function Home() {
       </section>
 
       {(() => {
-        const rank = (r: PineRow) => /^(TOP PICK|BOTH)/.test(r.kind) ? 0 : /^S1/.test(r.kind) ? 1 : 2;
-        const rows = pineSignals
-          .filter(row => (row.script === "PXS1" || row.script === "MORNING") && /BUY|SELL/.test(row.kind))
-          .sort((x, y) => (bv9(y.symbol) ? 1 : 0) - (bv9(x.symbol) ? 1 : 0) || rank(x) - rank(y) || Date.parse(y.bar_time) - Date.parse(x.bar_time));
-        const title = "PRIME SCANNER · PX + Morning Movers · 5m";
-        const label = (row: PineRow) => `${row.script === "MORNING" ? "MM " : "PX "}${row.kind}`;
+        const merged = mergeTvSignals(pineSignals, signals as never[])
+          .sort((x, y) => (bv9(y.symbol) ? 1 : 0) - (bv9(x.symbol) ? 1 : 0) || (y.star ? 1 : 0) - (x.star ? 1 : 0) || Date.parse(y.time) - Date.parse(x.time));
+        const title = "PRIME SCANNER · TradingView labels · 5m";
         return (
           <section className="pinePanel" aria-label={title}>
-            <div className="pinePanelHead"><strong>{title}</strong><span>{rows.length} signals</span></div>
-            <small className="pinePanelHint">TOP PICK / BOTH first · PRIME and S1 shown too · Brahmos V9 stocks on top · verify against TradingView before entry</small>
-            {rows.length === 0 ? (
-              <div className="selectorEmpty">No PX / MM signal yet today.</div>
+            <div className="pinePanelHead"><strong>{title}</strong><span>{merged.length} signals</span></div>
+            <small className="pinePanelHint">Same labels as the Pine script: PT · PX PRIME · PX S1/TOP PICK · MM PRIME · MM S1/BOTH (orange = TOP PICK / BOTH) · Brahmos V9 stocks on top</small>
+            {merged.length === 0 ? (
+              <div className="selectorEmpty">No signal yet today.</div>
             ) : (
               <div className="pineRows">
-                {rows.map(row => (
-                  <div key={row.id} className={`pineRow ${row.kind.toLowerCase().replace(/\s+/g, "-")}${isAligned(row.symbol) ? " aligned" : ""}${bv9(row.symbol) ? " brahmosList" : ""}`}>
-                    <span className="pineTime">{clock(row.bar_time)}</span>
-                    <strong>{row.symbol}{bv9Badge(row.symbol)}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
-                    <span className="pineKind" title={row.note ?? ""}>{label(row)}</span>
-                    <span>Entry <b>{row.entry == null ? "—" : fmt(row.entry)}</b></span>
-                    <span>SL <b>{row.stop_loss == null ? "—" : fmt(row.stop_loss)}</b></span>
-                    <span>T1 <b>{row.target1 == null ? "—" : fmt(row.target1)}</b></span>
-                    <span>T2 <b>{row.target2 == null ? "—" : fmt(row.target2)}</b></span>
-                    {ltpTag(row.symbol, row.kind.includes("SELL") ? "SELL" : "BUY", row.entry)}
+                {merged.map(m => (
+                  <div key={m.key} className={`pineRow tvRow ${m.star ? "tvStar" : "tvPlain"}${m.side === "SELL" ? " tvSell" : ""}${isAligned(m.symbol) ? " aligned" : ""}${bv9(m.symbol) ? " brahmosList" : ""}`}>
+                    <span className="pineTime">{clock(m.time)}</span>
+                    <strong>{m.symbol}{bv9Badge(m.symbol)}{isAligned(m.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
+                    <span className="tvLabel">{m.lines.map(line => <span key={line}>{line}</span>)}</span>
+                    <span>Entry <b>{m.entry == null ? "—" : fmt(m.entry)}</b></span>
+                    <span>SL <b>{m.stop_loss == null ? "—" : fmt(m.stop_loss)}</b></span>
+                    <span>T1 <b>{m.target1 == null ? "—" : fmt(m.target1)}</b></span>
+                    <span>T2 <b>{m.target2 == null ? "—" : fmt(m.target2)}</b></span>
+                    {ltpTag(m.symbol, m.side, m.entry)}
                   </div>
                 ))}
               </div>
@@ -1095,6 +1092,11 @@ export default function Home() {
         .ltpTag.loss, .ltpTag.loss b, .ltpTag.loss em, .ltpBlock.loss b { color: #f87171 !important; }
         .pineRow.brahmosList { background: rgba(251,146,60,.16); box-shadow: 0 0 0 2px #fb923c inset, 0 0 18px rgba(251,146,60,.35); }
         .pineRow.watch { opacity: .92; }
+        .tvLabel { display: grid; gap: 1px; font-size: 11px; font-weight: 700; letter-spacing: .03em; padding: 4px 8px; border-radius: 6px; color: #fff; }
+        .tvStar .tvLabel { background: #f59e0b; }
+        .tvPlain .tvLabel { background: #16a34a; }
+        .tvSell.tvPlain .tvLabel { background: #dc2626; }
+        .tvSell.tvStar .tvLabel { background: #ea580c; }
         .watchRows { margin-bottom: 8px; }
         .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
         .topTradeCard.aligned, .pineRow.aligned { box-shadow: 0 0 0 2px #facc15 inset; }

@@ -91,6 +91,11 @@ def build_rows(script: str, symbol: str, events: list[dict[str, Any]], trade_dat
         if kind is None:
             continue
         note = event.get("note") or event.get("route") or event.get("reasons") or event.get("warnings")
+        if script in ("PXS1", "MORNING"):
+            # TradingView label parts: "3* W" (stars of the S1 master candle, W = yesterday closed near its high)
+            head = " ".join(x for x in (f"{int(event['stars'])}*" if event.get("stars") else "", "W" if event.get("w") else "") if x)
+            if head:
+                note = f"{head} | {note}" if note else head
         rows.append({
             "trade_date": trade_date.isoformat(),
             "script": script,
