@@ -63,3 +63,25 @@ test('watch rows put a stock on the Brahmos list without counting as a signal', 
   assert.equal(infy.brahmos, null);
   assert.ok(infy.prime.includes('TOP PICK'));
 });
+
+test('merged TradingView labels: one card per candle, same order and wording as the Pine labels', () => {
+  const { mergeTvSignals } = load('app/lib/confluence.ts');
+  const t1 = '2026-12-07T03:45:00Z', t2 = '2026-12-07T03:50:00Z';
+  const rows = [
+    row(1, 'PXS1', 'INFY', 'PRIME BUY', t1),
+    row(2, 'MORNING', 'INFY', 'PRIME BUY', t1),
+    row(3, 'PXS1', 'INFY', 'TOP PICK BUY', t2, '2* W | no PRIME'),
+    row(4, 'MORNING', 'INFY', 'BOTH BUY', t2, '2* W'),
+    row(5, 'PXS1', 'DABUR', 'S1 BUY', t2, '2* | no PRIME'),
+  ];
+  const pt = [{ symbol: 'INFY', signal_type: 'BUY', signal_state: 'CONFIRMED', score: 87, grade: 'PRIME A', signal_time: t1,
+    entry: 1, stop_loss: 1, target1: 1, target2: 1, metadata: { full_result: { timestamp: t1 } } }];
+  const out = mergeTvSignals(rows, pt);
+  const infy1 = out.find(x => x.symbol === 'INFY' && x.time === t1);
+  const infy2 = out.find(x => x.symbol === 'INFY' && x.time === t2);
+  assert.deepEqual(infy1.lines, ['PT BUY 87 PRIME A', 'PX PRIME', 'MM PRIME']);
+  assert.equal(infy1.star, false);
+  assert.deepEqual(infy2.lines, ['PX TOP PICK 2* W', 'MM BOTH 2* W']);
+  assert.equal(infy2.star, true);
+  assert.deepEqual(out.find(x => x.symbol === 'DABUR').lines, ['PX S1 2*']);
+});

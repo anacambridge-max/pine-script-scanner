@@ -112,3 +112,67 @@ export function rankWithBrahmos<T extends { signal: { symbol: string } }>(
 
 // A stock is on the Brahmos V9 list when it has a Brahmos setup (watch) or a Brahmos signal today.
 export const onBrahmosList = (c: SymbolConfluence | undefined) => !!c && (!!c.brahmos || !!c.brahmosWatch);
+
+// ---- TradingView-style merged labels ------------------------------------------------------
+// One card per symbol + side + candle, listing every module that fired on that candle,
+// in the same order and wording as the Pine "Prime Scanner" label: PT, PX PRIME, PX S1/TOP PICK, MM PRIME, MM S1/BOTH.
+
+export type PtFull = {
+  symbol: string; signal_type: string; signal_state: string | null; score: number | null; grade: string | null;
+  signal_time: string | null; entry: number | null; stop_loss: number | null; target1: number | null; target2: number | null;
+  metadata?: { full_result?: { timestamp?: string } };
+};
+
+export type MergedSignal = {
+  key: string; symbol: string; side: "BUY" | "SELL"; time: string;
+  lines: string[];          // e.g. ["PT BUY 86 PRIME A", "PX PRIME", "PX TOP PICK 3* W", "MM BOTH 3* W"]
+  star: boolean;            // TOP PICK or BOTH on this candle -> orange
+  entry: number | null; stop_loss: number | null; target1: number | null; target2: number | null;
+};
+
+const stripHead = (note: string | null) => {
+  const m = String(note ?? "").match(/^(\d\*)?\s*(W)?/);
+  return [m?.[1] ?? "", m?.[2] ?? ""].filter(Boolean).join(" ");
+};
+
+export function mergeTvSignals(rows: PineRow[], pt: PtFull[] = []): MergedSignal[] {
+  const groups = new Map<string, MergedSignal & { order: Map<number, string>; rank: number }>();
+  const slot = (symbol: string, side: "BUY" | "SELL", time: string) => {
+    const t = Date.parse(time);
+    const key = `${norm(symbol)}|${side}|${t}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, symbol: norm(symbol), side, time, lines: [], star: false, entry: null, stop_loss: null, target1: null, target2: null, order: new Map(), rank: 9 };
+      groups.set(key, g);
+    }
+    return g;
+  };
+  const take = (g: ReturnType<typeof slot>, rank: number, e: {entry: number | null; stop_loss: number | null; target1: number | null; target2: number | null}) => {
+    if (rank < g.rank && e.entry != null) { g.rank = rank; g.entry = e.entry; g.stop_loss = e.stop_loss; g.target1 = e.target1; g.target2 = e.target2; }
+  };
+  for (const s of pt) {
+    if (s.signal_state !== "CONFIRMED" || !["BUY", "SELL"].includes(s.signal_type)) continue;
+    const g = slot(s.symbol, s.signal_type as "BUY" | "SELL", s.metadata?.full_result?.timestamp ?? s.signal_time ?? "");
+    g.order.set(0, `PT ${s.signal_type} ${s.score == null ? "" : Math.round(s.score) + " "}${s.grade ?? ""}`.trim());
+    take(g, 3, s);
+  }
+  for (const row of rows) {
+    if (row.script !== "PXS1" && row.script !== "MORNING") continue;
+    const kind = row.kind.toUpperCase();
+    const side = kind.includes("SELL") ? "SELL" : kind.includes("BUY") ? "BUY" : null;
+    if (!side) continue;
+    const g = slot(row.symbol, side, row.bar_time);
+    const head = stripHead(row.note);
+    const px = row.script === "PXS1";
+    if (kind.startsWith("PRIME")) g.order.set(px ? 1 : 3, px ? "PX PRIME" : "MM PRIME");
+    else if (kind.startsWith("TOP PICK")) { g.order.set(2, `PX TOP PICK ${head}`.trim()); g.star = true; take(g, 0, row); }
+    else if (kind.startsWith("S1")) { g.order.set(px ? 2 : 4, `${px ? "PX" : "MM"} S1 ${head}`.trim()); take(g, 1, row); }
+    else if (kind.startsWith("BOTH")) { g.order.set(4, `MM BOTH ${head}`.trim()); g.star = true; take(g, 0, row); }
+    if (kind.startsWith("PRIME")) take(g, 2, row);
+  }
+  return [...groups.values()].map(g => ({
+    key: g.key, symbol: g.symbol, side: g.side, time: g.time,
+    lines: [...g.order.entries()].sort((a, b) => a[0] - b[0]).map(x => x[1]),
+    star: g.star, entry: g.entry, stop_loss: g.stop_loss, target1: g.target1, target2: g.target2,
+  })).filter(g => g.lines.length);
+}

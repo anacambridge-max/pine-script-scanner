@@ -309,7 +309,7 @@ def run_morning_buy(stock: pd.DataFrame, daily: DailyContext, nifty: pd.DataFram
         if agreement:
             risk = s1_entry - s1_stop_used
             events.append({
-                "kind": "BOTH", "ts": r.ts, "side": "BUY",
+                "kind": "BOTH", "ts": r.ts, "side": "BUY", "stars": S.s1_pend_stars,
                 "entry": s1_entry, "stop": s1_stop_used,
                 "t1": s1_entry + risk, "t2": s1_entry + 2 * risk,
                 "qty": int(math.floor(cfg.risk_rs / risk)) if risk > 0 else 0,
