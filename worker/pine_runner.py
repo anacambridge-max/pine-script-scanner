@@ -28,6 +28,8 @@ from datetime import date, timedelta
 from typing import Any, Callable
 
 import pandas as pd
+
+from worker.tv_data import drop_tv_tail
 import requests
 
 from engine.brahmos_v9 import DailyWatch, daily_watch_state, index_roc20, run_brahmos
@@ -302,6 +304,9 @@ class PineSignalRunner:
     def _emit(self, symbol: str, instrument_key: str, stock: pd.DataFrame, daily: Any, nifty: Any,
               today: date, label: str) -> int:
         """Run every Pine port on this stock's 5m frame and queue today's rows. Returns rows queued."""
+        stock = drop_tv_tail(stock, "ts")  # same candle series as the TradingView chart (ends 15:10)
+        if nifty is not None:
+            nifty = drop_tv_tail(nifty, "ts")
         rows: list[dict[str, Any]] = []
         for script, runner in (("PXS1", run_pxs1), ("MORNING", run_morning_buy)):
             events = runner(stock, daily, nifty)

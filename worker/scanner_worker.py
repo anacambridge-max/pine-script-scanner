@@ -15,6 +15,7 @@ from worker.pine_runner import PineSignalRunner
 
 from engine import PrimeConfig, PrimeEngine
 from worker.instruments import load_fno_stock_instruments
+from worker.tv_data import drop_tv_tail
 from worker.next_day_scanner import NextDayScanner
 from worker.morning_hot_scanner import MorningHotScanner
 from worker.moneycontrol_news import fetch_moneycontrol_news
@@ -258,6 +259,7 @@ class ScannerWorker:
                     continue
             if len(frame) < 30:
                 continue
+            frame = drop_tv_tail(frame)  # same candle series as the TradingView chart (ends 15:10)
 
             try:
                 # Evaluate the trading signal FIRST. Sector data is optional
