@@ -79,7 +79,7 @@ export async function GET(request: Request) {
   let pt: Record<string, unknown>[] = [];
   try {
     pt = await fetchAll(supabaseUrl, key, "scanner_signals", {
-      select: PT_COLUMNS, signal_state: "eq.CONFIRMED", setup: "eq.STANDARD BREAK",
+      select: PT_COLUMNS, signal_state: "eq.CONFIRMED", setup: "eq.STANDARD BREAK", "metadata->>timeframe": "eq.5",
       and: `(signal_time.gte.${from}T00:00:00+05:30,signal_time.lt.${shiftDays(to, 1)}T00:00:00+05:30)`, order: "signal_time.asc",
     });
   } catch { /* PT sheet is optional */ }
@@ -144,13 +144,15 @@ export async function GET(request: Request) {
   addSummary(sm, "Scripts agreeing on the same stock + side", summarize(labelled, r => `${r.confluence} script${r.confluence > 1 ? "s" : ""}`));
   addSummary(sm, "Signal + time of day", summarize(labelled, r => `${r.kind} · ${r.bucket}`));
 
-  // ---- PT 3m signals (optional)
+  // ---- PT 5m signals (optional)
   if (pt.length) {
-    const ps = wb.addWorksheet("PT 3m signals", { views: [{ state: "frozen", ySplit: 1 }] });
+    const ps = wb.addWorksheet("PT 5m signals", { views: [{ state: "frozen", ySplit: 1 }] });
     ps.columns = ["Date", "Time (IST)", "Symbol", "Side", "Score", "Grade", "Entry", "SL", "T1", "T2", "First hit (60m)", "After 15m %", "After 30m %", "After 60m %"]
       .map(h => ({ header: h, width: h === "Symbol" ? 14 : 11 }));
     for (const s of pt) {
-      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(String(s.signal_time)));
+      // candle time from the engine result; signal_time is only when the worker observed it
+      const candle = (s.metadata as { full_result?: { timestamp?: string } } | null)?.full_result?.timestamp;
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(String(candle || s.signal_time)));
       const g = (t: string) => parts.find(p => p.type === t)?.value ?? "";
       const oc = (s.metadata as { outcome?: { first_hit?: string | null; returns_pct?: Record<string, number> } } | null)?.outcome;
       ps.addRow([`${g("year")}-${g("month")}-${g("day")}`, `${g("hour") === "24" ? "00" : g("hour")}:${g("minute")}`, s.symbol, s.signal_type, s.score, s.grade, s.entry, s.stop_loss, s.target1, s.target2,
