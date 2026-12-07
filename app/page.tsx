@@ -327,10 +327,13 @@ export default function Home() {
   const ltpTag = (symbol: string, side: string, entry: number | null | undefined) => {
     const ltp = livePrices[symbol]?.ltp ?? null;
     const pct = pnlPct(side, entry, ltp);
+    // Inline colours: this helper's JSX sits outside the styled-jsx scope, so class CSS would not reach it.
+    const tone = pnlTone(pct);
+    const color = tone === "profit" ? "#34d399" : tone === "loss" ? "#f87171" : undefined;
     return (
-      <span className={`ltpTag ${pnlTone(pct)}`} title="Last traded price and move since entry (SELL: a falling price is profit)">
-        LTP <b>{ltp == null ? "—" : fmt(ltp)}</b>
-        {pct != null && <em>{pct > 0 ? "+" : ""}{fmt(pct)}%</em>}
+      <span className={`ltpTag ${tone}`} style={{display: "inline-flex", gap: 6, alignItems: "baseline", whiteSpace: "nowrap", color}} title="Last traded price and move since entry (SELL: a falling price is profit)">
+        LTP <b style={{color}}>{ltp == null ? "—" : fmt(ltp)}</b>
+        {pct != null && <em style={{fontStyle: "normal", fontWeight: 700, color}}>{pct > 0 ? "+" : ""}{fmt(pct)}%</em>}
       </span>
     );
   };
@@ -361,7 +364,7 @@ export default function Home() {
   const bv9Badge = (symbol: string) => {
     const c = confOf(symbol);
     if (!onBrahmosList(c)) return null;
-    return <span className="brahmosBadge" title={c?.brahmos ? "Brahmos V9 signal fired today" : "Brahmos V9 setup (watch list)"}>BRAHMOS V9{c?.stars ? " " + "★".repeat(c.stars) : ""}</span>;
+    return <span className="brahmosBadge" style={{marginLeft: 8, padding: "2px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, letterSpacing: ".06em", background: "#fb923c", color: "#111827"}} title={c?.brahmos ? "Brahmos V9 signal fired today" : "Brahmos V9 setup (watch list)"}>BRAHMOS V9{c?.stars ? " " + "★".repeat(c.stars) : ""}</span>;
   };
   const brahmosWatch = [...confluence.values()].filter(c => c.brahmosWatch)
     .map(c => ({c, level: c.brahmosWatch!.entry, ltp: livePrices[c.symbol]?.ltp ?? null}))
@@ -488,9 +491,9 @@ export default function Home() {
             ) : (
               <div className="pineRows">
                 {merged.map(m => (
-                  <div key={m.key} className={`pineRow tvRow ${m.star ? "tvStar" : "tvPlain"}${m.side === "SELL" ? " tvSell" : ""}${isAligned(m.symbol) ? " aligned" : ""}${bv9(m.symbol) ? " brahmosList" : ""}`}>
+                  <div key={m.key} className={`pineRow tvRow ${m.star ? "tvStar" : "tvPlain"}${m.side === "SELL" ? " tvSell" : " tvBuy"}${isAligned(m.symbol) ? " aligned" : ""}${bv9(m.symbol) ? " brahmosList" : ""}`}>
                     <span className="pineTime">{clock(m.time)}</span>
-                    <strong>{m.symbol}{bv9Badge(m.symbol)}{isAligned(m.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
+                    <strong>{m.symbol}<span className={`sidePill ${m.side === "BUY" ? "buy" : "sell"}`}>{m.side === "BUY" ? "▲ BUY" : "▼ SELL"}</span>{bv9Badge(m.symbol)}{isAligned(m.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
                     <span className="tvLabel">{m.lines.map(line => <span key={line}>{line}</span>)}</span>
                     <span>Entry <b>{m.entry == null ? "—" : fmt(m.entry)}</b></span>
                     <span>SL <b>{m.stop_loss == null ? "—" : fmt(m.stop_loss)}</b></span>
@@ -1092,6 +1095,11 @@ export default function Home() {
         .ltpTag.loss, .ltpTag.loss b, .ltpTag.loss em, .ltpBlock.loss b { color: #f87171 !important; }
         .pineRow.brahmosList { background: rgba(251,146,60,.16); box-shadow: 0 0 0 2px #fb923c inset, 0 0 18px rgba(251,146,60,.35); }
         .pineRow.watch { opacity: .92; }
+        .tvRow.tvBuy { border-left: 4px solid #22c55e; }
+        .tvRow.tvSell { border-left: 4px solid #ef4444; }
+        .sidePill { margin-left: 8px; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: .05em; color: #fff; }
+        .sidePill.buy { background: #16a34a; }
+        .sidePill.sell { background: #dc2626; }
         .tvLabel { display: grid; gap: 1px; font-size: 11px; font-weight: 700; letter-spacing: .03em; padding: 4px 8px; border-radius: 6px; color: #fff; }
         .tvStar .tvLabel { background: #f59e0b; }
         .tvPlain .tvLabel { background: #16a34a; }
@@ -1105,6 +1113,13 @@ export default function Home() {
         @media (max-width: 640px) { .pineRow { grid-template-columns: 1fr 1fr; } }
         @media (max-width: 640px) { .topTrades { grid-template-columns: 1fr; } }
 `}</style>
+      <style jsx global>{`
+        /* classes used by helper functions whose JSX is outside the scoped style above */
+        .pineRow.watch { display: grid; grid-template-columns: 56px 1fr 1.2fr repeat(3, auto); gap: 10px; align-items: center; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.03); }
+        .pineRow.watch .pineTime { opacity: .7; }
+        .pineRow.watch .pineKind { font-size: 11px; letter-spacing: .04em; opacity: .85; }
+        .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
+      `}</style>
     </main>
   );
 }

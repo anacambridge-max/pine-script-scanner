@@ -285,13 +285,15 @@ def run_pxs1(stock: pd.DataFrame, daily: DailyContext, nifty: pd.DataFrame | Non
             S.prime_last_bar = i
             S.prime_buy_txt = f"{r.ts:%H:%M} {buy_route} {rv_p:.1f}x"
             events.append({"kind": "PRIME", "side": "BUY", "ts": r.ts, "route": buy_route,
-                           "rvol": rv_p, "risk_pct": 100 * p_buy_risk / c})
+                           "rvol": rv_p, "risk_pct": 100 * p_buy_risk / c,
+                           "entry": c, "stop": l, "t1": c + p_buy_risk, "t2": c + 2 * p_buy_risk})
         if prime_sell:
             S.prime_sell_bar = i
             S.prime_last_bar = i
             S.prime_sell_txt = f"{r.ts:%H:%M} {sell_route} {rv_p:.1f}x"
             events.append({"kind": "PRIME", "side": "SELL", "ts": r.ts, "route": sell_route,
-                           "rvol": rv_p, "risk_pct": 100 * p_sell_risk / c})
+                           "rvol": rv_p, "risk_pct": 100 * p_sell_risk / c,
+                           "entry": c, "stop": h, "t1": c - p_sell_risk, "t2": c - 2 * p_sell_risk})
 
         # ---------------- S1 (master -> setup -> trigger) ----------------
         rv1 = v / r.vol_incl20 if (not is_nan(r.vol_incl20) and r.vol_incl20 > 0) else NAN
