@@ -79,7 +79,7 @@ export async function GET(request: Request) {
   let pt: Record<string, unknown>[] = [];
   try {
     pt = await fetchAll(supabaseUrl, key, "scanner_signals", {
-      select: PT_COLUMNS, signal_state: "eq.CONFIRMED", setup: "eq.STANDARD BREAK", "metadata->>timeframe": "eq.5",
+      select: PT_COLUMNS, signal_state: "eq.CONFIRMED", setup: "eq.STANDARD BREAK", "metadata->>timeframe": "in.(3,5)",
       and: `(signal_time.gte.${from}T00:00:00+05:30,signal_time.lt.${shiftDays(to, 1)}T00:00:00+05:30)`, order: "signal_time.asc",
     });
   } catch { /* PT sheet is optional */ }

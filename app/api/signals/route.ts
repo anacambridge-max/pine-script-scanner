@@ -29,8 +29,8 @@ export async function GET(request: Request) {
   // observed the candle (a late start or a backfill stamps it hours later), so today's rows are selected
   // by the trading day inside the id ("SYMBOL|5|BUY|YYYY-MM-DD") instead.
   endpoint.searchParams.set("select", columns);
-  endpoint.searchParams.set("id", `like.*|${today}`);
-  endpoint.searchParams.set("metadata->>timeframe", "eq.5");
+  endpoint.searchParams.set("or", `(id.like.*|${today},signal_time.gte.${today}T00:00:00+05:30)`);
+  endpoint.searchParams.set("metadata->>timeframe", "in.(3,5)");  // rows saved before the 5m switch carry timeframe 3
   endpoint.searchParams.set("signal_state", "eq.CONFIRMED");
   endpoint.searchParams.set("setup", "eq.STANDARD BREAK");
   endpoint.searchParams.set("order", "signal_time.desc.nullslast");
