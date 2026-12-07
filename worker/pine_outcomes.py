@@ -63,6 +63,7 @@ def compute_outcome(
         "first_hit": None, "hit_t2": None, "minutes_to_hit": None,
         "ret_15": None, "ret_30": None, "ret_60": None, "ret_eod": None,
         "mfe_pct": None, "mae_pct": None,
+        "peak_price": None, "peak_time": None, "minutes_to_peak": None,
     }
     if after.empty:
         return out
@@ -81,6 +82,11 @@ def compute_outcome(
             out[f"ret_{horizon}"] = _pct(side, ref, closes[idx[-1]])
     out["ret_eod"] = _pct(side, ref, closes[-1])
     best = max(highs) if side == 1 else min(lows)
+    peak_i = highs.index(best) if side == 1 else lows.index(best)
+    if _pct(side, ref, best) > 0:   # the "top" only exists if price ever moved in the signal's favour
+        out["peak_price"] = round(best, 2)
+        out["peak_time"] = pd.Timestamp(starts[peak_i]).strftime("%H:%M")
+        out["minutes_to_peak"] = int((starts[peak_i] + pd.Timedelta(minutes=BAR_MINUTES) - close_time).total_seconds() // 60)
     worst = min(lows) if side == 1 else max(highs)
     out["mfe_pct"] = max(_pct(side, ref, best), 0.0)
     out["mae_pct"] = min(_pct(side, ref, worst), 0.0)
