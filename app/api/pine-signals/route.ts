@@ -21,7 +21,7 @@ export async function GET() {
   endpoint.searchParams.set("select", columns);
   endpoint.searchParams.set("trade_date", `eq.${today}`);
   endpoint.searchParams.set("order", "bar_time.desc");
-  endpoint.searchParams.set("limit", "200");
+  endpoint.searchParams.set("limit", "600");
 
   const response = await fetch(endpoint, {
     headers: { apikey: anonKey, Authorization: "Bearer " + anonKey },

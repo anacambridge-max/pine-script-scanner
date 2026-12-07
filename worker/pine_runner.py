@@ -3,6 +3,8 @@
 Scripts:
   PXS1    -> engine.pxs1_confluence.run_pxs1     (PRIME x S1 Confluence + W)
   MORNING -> engine.morning_prime_s1.run_morning_buy (NSE Morning Movers, BUY side)
+  BRAHMOS -> engine.brahmos_v9.run_brahmos       (Brahmos Pro V9, 5m entries until 09:45)
+  RT      -> engine.rest_then_run.run_rt         (daily watch MOVE: first 5m close above the watch level)
 
 Flow, per instrument, on every completed 5-minute candle during the session:
   1. Take the instrument's 1-minute bars, aggregate to 5m (complete candles only).
@@ -27,9 +29,11 @@ from typing import Any, Callable
 import pandas as pd
 import requests
 
+from engine.brahmos_v9 import DailyWatch, daily_watch_state, index_roc20, run_brahmos
 from engine.morning_prime_s1 import run_morning_buy
 from engine.pine_common import IST, DailyContext
 from engine.pxs1_confluence import run_pxs1
+from engine.rest_then_run import RTWatch, rt_daily_state, run_rt
 
 NIFTY_KEY = "NSE_INDEX|Nifty 50"
 NIFTY_CACHE_SECONDS = 240
@@ -67,6 +71,10 @@ def _kind_label(event: dict[str, Any]) -> str | None:
         return "BOTH BUY"
     if kind == "EVENING_W":
         return "EVENING_W"
+    if kind == "BRAHMOS":
+        return f"BRAHMOS {side}"
+    if kind == "RT_MOVE":
+        return f"RT MOVE {side}"
     return None
 
 
@@ -120,6 +128,9 @@ class PineSignalRunner:
         self.timeframe_closed = timeframe_closed
         self.access_token = access_token
         self.daily: dict[str, DailyContext] = {}
+        self.brahmos: dict[str, DailyWatch | None] = {}
+        self.rt: dict[str, RTWatch | None] = {}
+        self._nifty_roc = float('nan')
         self._daily_day: date | None = None
         self._daily_busy = False
         self._nifty: pd.DataFrame | None = None
@@ -161,6 +172,25 @@ class PineSignalRunner:
                         contexts[key] = DailyContext(_daily_frame(frame))
                     except Exception as exc:  # one bad stock must not block the rest
                         print(f"[PINE] daily context failed for {key}: {exc!r}")
+                brahmos: dict[str, DailyWatch | None] = {}
+                for key, ctx in contexts.items():
+                    try:
+                        brahmos[key] = daily_watch_state(ctx.open, ctx.high, ctx.low, ctx.close)
+                    except Exception as exc:
+                        print(f"[PINE] brahmos daily state failed for {key}: {exc!r}")
+                self.brahmos = brahmos
+                rt: dict[str, RTWatch | None] = {}
+                for key, ctx in contexts.items():
+                    try:
+                        rt[key] = rt_daily_state(ctx.open, ctx.high, ctx.low, ctx.close)
+                    except Exception as exc:
+                        print(f"[PINE] rest-then-run state failed for {key}: {exc!r}")
+                self.rt = rt
+                self._nifty_roc = self._fetch_nifty_daily_roc(today)
+                watching = sum(1 for w in brahmos.values() if w and w.waiting)
+                rt_watching = sum(1 for w in rt.values() if w and w.active)
+                print(f"[PINE] brahmos watchlist: {watching} stocks, rest-then-run watch: {rt_watching} stocks, "
+                      f"NIFTY roc20={self._nifty_roc:.2f}")
                 self.daily = contexts
                 self._daily_day = today
                 print(f"[PINE] daily context ready for {len(contexts)} instruments")
@@ -170,6 +200,22 @@ class PineSignalRunner:
                 self._daily_busy = False
 
         threading.Thread(target=job, daemon=True, name="pine-daily").start()
+
+    def _fetch_nifty_daily_roc(self, today: date) -> float:
+        """NIFTY 20-day rate of change as of yesterday's close (for the Brahmos RS star)."""
+        headers = {"Accept": "application/json", "Authorization": f"Bearer {self.access_token}"}
+        encoded = requests.utils.quote(NIFTY_KEY, safe="")
+        url = (f"https://api.upstox.com/v3/historical-candle/{encoded}/days/1/"
+               f"{(today - timedelta(days=1)).isoformat()}/{(today - timedelta(days=80)).isoformat()}")
+        try:
+            response = requests.get(url, headers=headers, timeout=15)
+            response.raise_for_status()
+            candles = sorted(response.json().get("data", {}).get("candles", []), key=lambda c: c[0])
+            closes = [float(c[4]) for c in candles if len(c) >= 5]
+            return index_roc20(closes) if len(closes) > 20 else float("nan")
+        except Exception as exc:
+            print(f"[PINE] NIFTY daily fetch failed: {exc!r}")
+            return float("nan")
 
     # ------------------------------------------------------------------ nifty
     def _nifty_5m(self, today: date) -> pd.DataFrame | None:
@@ -253,6 +299,8 @@ class PineSignalRunner:
         for script, runner in (("PXS1", run_pxs1), ("MORNING", run_morning_buy)):
             events = runner(stock, daily, nifty)
             rows.extend(build_rows(script, symbol, events, today))
+        rows.extend(build_rows("RT", symbol, run_rt(stock, self.rt.get(instrument_key)), today))
+        rows.extend(build_rows("BRAHMOS", symbol, run_brahmos(stock, self.brahmos.get(instrument_key), self._nifty_roc), today))
 
         fresh = []
         for row in rows:
