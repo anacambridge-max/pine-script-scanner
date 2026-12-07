@@ -197,6 +197,35 @@ def selftest() -> None:
     print("SELFTEST OK")
 
 
+class ExportApi:
+    """Called from the dashboard's Excel buttons. The app window (WKWebView) cannot save file downloads
+    by itself, so the file is fetched here and saved to ~/Downloads."""
+
+    def __init__(self, dashboard_url: str) -> None:
+        self.base = dashboard_url.rstrip("/")
+
+    def save_export(self, days: str = "1") -> dict:
+        import re
+        import requests
+        days = days if days == "all" or str(days).isdigit() else "1"
+        try:
+            response = requests.get(f"{self.base}/api/export", params={"days": days}, timeout=120)
+            if response.status_code != 200:
+                return {"ok": False, "error": f"dashboard answered {response.status_code}: {response.text[:200]}"}
+            match = re.search(r'filename="([^"]+)"', response.headers.get("Content-Disposition", ""))
+            name = match.group(1) if match else f"scanner-signals-{time.strftime('%Y-%m-%d')}.xlsx"
+            target_dir = Path.home() / "Downloads"
+            target_dir.mkdir(parents=True, exist_ok=True)
+            path = target_dir / name
+            path.write_bytes(response.content)
+            subprocess.Popen(["open", "-R", str(path)])
+            print(f"[APP] Excel saved: {path}")
+            return {"ok": True, "path": str(path)}
+        except Exception as exc:  # shown in the dashboard
+            print(f"[APP] Excel export failed: {exc!r}")
+            return {"ok": False, "error": str(exc)[:200]}
+
+
 def main() -> None:
     if "--selftest" in sys.argv:
         selftest()
@@ -215,6 +244,7 @@ def main() -> None:
         return
 
     url = os.getenv("DASHBOARD_URL") or DEFAULT_DASHBOARD_URL
+    export_api = ExportApi(url)
     runner = WorkerThread()
     problem = ""
     missing = missing_settings()
@@ -236,7 +266,7 @@ def main() -> None:
         window = webview.create_window(APP_NAME, html=notice_page(APP_NAME + " needs attention", problem),
                                        width=1360, height=880, min_size=(900, 600))
     else:
-        window = webview.create_window(APP_NAME, url=url, width=1360, height=880, min_size=(900, 600))
+        window = webview.create_window(APP_NAME, url=url, width=1360, height=880, min_size=(900, 600), js_api=export_api)
 
     def restart_worker() -> None:
         load_env()
