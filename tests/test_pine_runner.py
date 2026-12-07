@@ -90,3 +90,24 @@ def test_feed_watchdog_only_fires_when_silent_in_market_hours(monkeypatch):
     assert worker._feed_is_silent() is True           # silent for 2 minutes
     at("16:00")
     assert worker._feed_is_silent() is False          # after the close
+
+
+def test_live_price_rows_send_only_changes_for_today():
+    import pandas as pd
+    from unittest.mock import Mock
+    from worker.scanner_worker import ScannerWorker
+
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    worker = ScannerWorker.__new__(ScannerWorker)
+    worker.instrument_map = {"K1": "INFY", "K2": "TCS"}
+    worker.feed = Mock()
+    worker.feed.latest_price = {
+        "K1": (1200.5, now),
+        "K2": (3000.0, now - pd.Timedelta(days=1)),  # yesterday's tick is ignored
+    }
+    sent: dict = {}
+    rows = worker.live_price_rows(sent)
+    assert [r["symbol"] for r in rows] == ["INFY"] and rows[0]["ltp"] == 1200.5
+    assert worker.live_price_rows(sent) == []  # unchanged -> nothing to send
+    worker.feed.latest_price["K1"] = (1201.0, now + pd.Timedelta(seconds=1))
+    assert worker.live_price_rows(sent)[0]["ltp"] == 1201.0

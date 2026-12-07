@@ -34,7 +34,7 @@ def test_aggregation_counts_missing_minutes_and_deduplicates():
 
 
 def minute_history():
-    ts = pd.date_range("2026-10-09 09:15", periods=120, freq="min", tz="Asia/Kolkata")
+    ts = pd.date_range("2026-10-09 09:15", periods=200, freq="min", tz="Asia/Kolkata")
     return pd.DataFrame({"timestamp": ts, "open": 99.5, "high": 100., "low": 99., "close": 99.5, "volume": 1000.})
 
 
@@ -53,15 +53,15 @@ def test_partial_historical_bar_preserves_pdh_and_prevents_false_break():
     assert result["state"] != "CONFIRMED"
 
 
-@pytest.mark.parametrize("missing", [[], [1], [4], [0, 1, 2]])
+@pytest.mark.parametrize("missing", [[], [1], [4], [8], [0, 1, 2]])
 def test_worker_requires_complete_live_session_before_first_break_evaluation(monkeypatch, missing):
     current = pd.DataFrame({
-        "timestamp": pd.date_range("2026-10-12 09:15", periods=6, freq="min", tz="Asia/Kolkata"),
+        "timestamp": pd.date_range("2026-10-12 09:15", periods=10, freq="min", tz="Asia/Kolkata"),
         "open": 100., "high": 101., "low": 99., "close": 100., "volume": 1000.,
     }).drop(index=missing)
     data = pd.concat([minute_history(), current], ignore_index=True)
     clock = Mock(wraps=pd)
-    clock.Timestamp.now.return_value = pd.Timestamp("2026-10-12 09:21:10", tz="Asia/Kolkata")
+    clock.Timestamp.now.return_value = pd.Timestamp("2026-10-12 09:25:10", tz="Asia/Kolkata")
     monkeypatch.setattr(scanner_worker, "pd", clock)
     worker = ScannerWorker.__new__(ScannerWorker)
     worker.instrument_map = {"TEST": "TEST"}
