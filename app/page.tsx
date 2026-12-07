@@ -7,7 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
-import { buildConfluence, rankWithBrahmos, PineRow } from "./lib/confluence";
+import { onBrahmosList, buildConfluence, rankWithBrahmos, PineRow } from "./lib/confluence";
 
 type HotStock = {
   id: string; trade_date: string; symbol: string; company_name: string | null;
@@ -355,7 +355,32 @@ export default function Home() {
   const cardSell = topSells[0];
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
     .sort((a, b) => (a.tier === "A" ? 0 : 1) - (b.tier === "A" ? 0 : 1) || Date.parse(b.brahmos!.bar_time) - Date.parse(a.brahmos!.bar_time));
-  const rtRows = pineSignals.filter(row => row.script === "RT");
+  const rtRows = pineSignals.filter(row => row.script === "RT" && row.kind.toUpperCase().includes("MOVE"));
+  // Brahmos V9 list = stocks with a Brahmos setup (watch) or a Brahmos signal today. ANY signal on one of them is flagged.
+  const bv9 = (symbol: string) => onBrahmosList(confOf(symbol));
+  const bv9Badge = (symbol: string) => {
+    const c = confOf(symbol);
+    if (!onBrahmosList(c)) return null;
+    return <span className="brahmosBadge" title={c?.brahmos ? "Brahmos V9 signal fired today" : "Brahmos V9 setup (watch list)"}>BRAHMOS V9{c?.stars ? " " + "★".repeat(c.stars) : ""}</span>;
+  };
+  const brahmosWatch = [...confluence.values()].filter(c => c.brahmosWatch)
+    .map(c => ({c, level: c.brahmosWatch!.entry, ltp: livePrices[c.symbol]?.ltp ?? null}))
+    .map(x => ({...x, away: x.level && x.ltp ? (x.level - x.ltp) / x.ltp * 100 : null}))
+    .sort((a, b) => (a.c.brahmos ? 0 : 1) - (b.c.brahmos ? 0 : 1) || Math.abs(a.away ?? 99) - Math.abs(b.away ?? 99));
+  const rtWatch = [...confluence.values()].filter(c => c.rtWatch)
+    .map(c => ({c, level: c.rtWatch!.entry, ltp: livePrices[c.symbol]?.ltp ?? null}))
+    .map(x => ({...x, away: x.level && x.ltp ? (x.level - x.ltp) / x.ltp * 100 : null}))
+    .sort((a, b) => Math.abs(a.away ?? 99) - Math.abs(b.away ?? 99));
+  const watchRow = (x: {c: {symbol: string; brahmosWatch: PineRow | null; rtWatch: PineRow | null}; level: number | null; ltp: number | null; away: number | null}, row: PineRow | null) => (
+    <div key={x.c.symbol} className="pineRow watch">
+      <span className="pineTime">SETUP</span>
+      <strong>{x.c.symbol}{isAligned(x.c.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
+      <span className="pineKind" title={row?.note ?? ""}>{row?.note ?? ""}</span>
+      <span>Level <b>{x.level == null ? "—" : fmt(x.level)}</b></span>
+      <span>LTP <b>{x.ltp == null ? "—" : fmt(x.ltp)}</b></span>
+      <span>{x.away == null ? "" : x.away > 0 ? `${fmt(x.away)}% below level` : "above level"}</span>
+    </div>
+  );
   const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false});
 
   const commonStockRows = useMemo(() => buildCommonStockRows(signals, [
@@ -392,7 +417,7 @@ export default function Home() {
       <header className="header">
         <div>
           <div className="brandRow"><div className="logoMark">P</div><div><div className="eyebrow">PRIME TECHNICAL</div><h1>Live Scanner</h1></div></div>
-          <p>Real-time F&O stock scanner · 3-minute confirmed PDH / PDL breaks</p>
+          <p>Real-time F&O stock scanner · 5-minute confirmed PDH / PDL breaks</p>
         </div>
         <div className="headerRight"><div className="marketBadge" title={health.last_run_at ? "Worker heartbeat " + timeFmt(health.last_run_at) : "No verified worker heartbeat"}><span className="pulse" style={{background: health.status === "LIVE" ? "#25ce8d" : "#f5b85c", boxShadow: "none"}} /> {health.status === "LIVE" ? "FEED LIVE" : "WORKER " + health.status}</div><div className="refreshText">Auto refresh <b>5s</b></div></div>
       </header>
@@ -400,11 +425,11 @@ export default function Home() {
       <section className="topTrades" aria-label="Top confirmed trades">
         {[{side: "BUY", item: cardBuy}, {side: "SELL", item: cardSell}].map(({side, item}) => {
           const conf = item ? confOf(item.signal.symbol) : undefined;
-          const hot = conf?.tier === "A";
+          const hot = !!item && bv9(item.signal.symbol);
           const pct = item ? pnlPct(side, item.signal.entry, livePrices[item.signal.symbol]?.ltp ?? null) : null;
           return (
             <div key={side} className={`topTradeCard ${side.toLowerCase()}${item && isAligned(item.signal.symbol) ? " aligned" : ""}${hot ? " confluenceHot" : ""}`}>
-              <span className="topTradeSide">TOP {side}{conf?.brahmos && <span className="brahmosBadge">BRAHMOS</span>}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}</span>
+              <span className="topTradeSide">TOP {side}{item && bv9Badge(item.signal.symbol)}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}</span>
               {item ? (
                 <>
                   <strong>{item.signal.symbol}</strong>
@@ -415,7 +440,7 @@ export default function Home() {
                     <span className={`ltpBlock ${pnlTone(pct)}`}>LTP<b>{livePrices[item.signal.symbol] ? fmt(livePrices[item.signal.symbol].ltp) : "—"}</b></span>
                     <span className={`ltpBlock ${pnlTone(pct)}`}>P/L<b>{pct == null ? "—" : `${pct > 0 ? "+" : ""}${fmt(pct)}%`}</b></span>
                   </div>
-                  <small>{conf?.brahmos ? `${conf.label}${conf.stars ? " · " + "★".repeat(conf.stars) : ""}` : item.tier}</small>
+                  <small>{bv9(item.signal.symbol) ? `BRAHMOS V9 · ${conf?.label ?? ""}` : item.tier}</small>
                 </>
               ) : <span className="topTradeEmpty">—</span>}
             </div>
@@ -424,8 +449,9 @@ export default function Home() {
       </section>
 
       <section className={`pinePanel brahmosPanel`} aria-label="Brahmos V9">
-        <div className="pinePanelHead"><strong>BRAHMOS V9 · 5m (till 09:45)</strong><span>{brahmosRows.length} signals</span></div>
-        <small className="pinePanelHint">BRAHMOS + another Prime signal on the same stock comes first and is highlighted · verify against TradingView before entry</small>
+        <div className="pinePanelHead"><strong>BRAHMOS V9 · 5m (till 09:45)</strong><span>{brahmosRows.length} signals · {brahmosWatch.length} setups</span></div>
+        <small className="pinePanelHint">Any signal on a stock from this list is highlighted as BRAHMOS V9 · verify against TradingView before entry</small>
+        {brahmosWatch.length > 0 && <div className="pineRows watchRows">{brahmosWatch.map(x => watchRow(x, x.c.brahmosWatch))}</div>}
         {brahmosRows.length === 0 ? (
           <div className="selectorEmpty">No Brahmos signal yet today. Signals are only taken until 09:45.</div>
         ) : (
@@ -433,7 +459,7 @@ export default function Home() {
             {brahmosRows.map(c => {
               const row = c.brahmos!;
               return (
-                <div key={row.id} className={`pineRow brahmos${c.tier === "A" ? " confluenceHot" : ""}${isAligned(row.symbol) ? " aligned" : ""}`}>
+                <div key={row.id} className={`pineRow brahmos brahmosList${c.tier === "A" ? " confluenceHot" : ""}${isAligned(row.symbol) ? " aligned" : ""}`}>
                   <span className="pineTime">{clock(row.bar_time)}</span>
                   <strong>{row.symbol}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
                   <span className="pineKind" title={row.note ?? ""}>{c.tier === "A" ? c.label : "BRAHMOS only"}{c.stars ? " · " + "★".repeat(c.stars) : ""}</span>
@@ -449,22 +475,26 @@ export default function Home() {
         )}
       </section>
 
-      {(["PXS1"] as const).map(script => {
-        const rows = pineSignals.filter(row => row.script === script && row.kind.startsWith("TOP PICK"));
-        const title = "PRIME × S1 · 5m (TradingView port)";
+      {(() => {
+        const rank = (r: PineRow) => /^(TOP PICK|BOTH)/.test(r.kind) ? 0 : /^S1/.test(r.kind) ? 1 : 2;
+        const rows = pineSignals
+          .filter(row => (row.script === "PXS1" || row.script === "MORNING") && /BUY|SELL/.test(row.kind))
+          .sort((x, y) => (bv9(y.symbol) ? 1 : 0) - (bv9(x.symbol) ? 1 : 0) || rank(x) - rank(y) || Date.parse(y.bar_time) - Date.parse(x.bar_time));
+        const title = "PRIME SCANNER · PX + Morning Movers · 5m";
+        const label = (row: PineRow) => `${row.script === "MORNING" ? "MM " : "PX "}${row.kind}`;
         return (
-          <section key={script} className="pinePanel" aria-label={title}>
+          <section className="pinePanel" aria-label={title}>
             <div className="pinePanelHead"><strong>{title}</strong><span>{rows.length} signals</span></div>
-            <small className="pinePanelHint">TOP PICK only (PRIME + S1 on the same side) · verify against TradingView before entry</small>
+            <small className="pinePanelHint">TOP PICK / BOTH first · PRIME and S1 shown too · Brahmos V9 stocks on top · verify against TradingView before entry</small>
             {rows.length === 0 ? (
-              <div className="selectorEmpty">No TOP PICK yet today.</div>
+              <div className="selectorEmpty">No PX / MM signal yet today.</div>
             ) : (
               <div className="pineRows">
                 {rows.map(row => (
-                  <div key={row.id} className={`pineRow ${row.kind.toLowerCase().replace(/\s+/g, "-")}${isAligned(row.symbol) ? " aligned" : ""}${confOf(row.symbol)?.tier === "A" ? " confluenceHot" : ""}`}>
+                  <div key={row.id} className={`pineRow ${row.kind.toLowerCase().replace(/\s+/g, "-")}${isAligned(row.symbol) ? " aligned" : ""}${bv9(row.symbol) ? " brahmosList" : ""}`}>
                     <span className="pineTime">{clock(row.bar_time)}</span>
-                    <strong>{row.symbol}{confOf(row.symbol)?.brahmos && <span className="brahmosBadge">BRAHMOS</span>}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
-                    <span className="pineKind" title={row.note ?? ""}>{row.kind}</span>
+                    <strong>{row.symbol}{bv9Badge(row.symbol)}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
+                    <span className="pineKind" title={row.note ?? ""}>{label(row)}</span>
                     <span>Entry <b>{row.entry == null ? "—" : fmt(row.entry)}</b></span>
                     <span>SL <b>{row.stop_loss == null ? "—" : fmt(row.stop_loss)}</b></span>
                     <span>T1 <b>{row.target1 == null ? "—" : fmt(row.target1)}</b></span>
@@ -476,19 +506,20 @@ export default function Home() {
             )}
           </section>
         );
-      })}
+      })()}
 
       <section className="pinePanel" aria-label="Rest Then Run watch">
-        <div className="pinePanelHead"><strong>REST THEN RUN · watch MOVE (5m)</strong><span>{rtRows.length} signals</span></div>
+        <div className="pinePanelHead"><strong>REST THEN RUN · watch MOVE (5m)</strong><span>{rtRows.length} signals · {rtWatch.length} setups</span></div>
         <small className="pinePanelHint">Daily watch level broken by a 5m close · stop = day low · verify against TradingView before entry</small>
+        {rtWatch.length > 0 && <div className="pineRows watchRows">{rtWatch.map(x => watchRow(x, x.c.rtWatch))}</div>}
         {rtRows.length === 0 ? (
           <div className="selectorEmpty">No watch MOVE yet today.</div>
         ) : (
           <div className="pineRows">
             {rtRows.map(row => (
-              <div key={row.id} className={`pineRow rt-move${isAligned(row.symbol) ? " aligned" : ""}`}>
+              <div key={row.id} className={`pineRow rt-move${isAligned(row.symbol) ? " aligned" : ""}${bv9(row.symbol) ? " brahmosList" : ""}`}>
                 <span className="pineTime">{clock(row.bar_time)}</span>
-                <strong>{row.symbol}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
+                <strong>{row.symbol}{bv9Badge(row.symbol)}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
                 <span className="pineKind" title={row.note ?? ""}>{row.note ?? "RT MOVE"}</span>
                 <span>Entry <b>{row.entry == null ? "—" : fmt(row.entry)}</b></span>
                 <span>SL <b>{row.stop_loss == null ? "—" : fmt(row.stop_loss)}</b></span>
@@ -521,7 +552,7 @@ export default function Home() {
       <details className="collapsible">
       <summary>Article watch (Buying &amp; selling) — click to open</summary>
       <section className="filingsPanel" aria-label="Daily article stock movement outlook">
-        <div className="filingsHead"><div><span className="deskKicker">TODAY’S ARTICLE STOCKS · MONEYCONTROL + UPSTOX</span><h2>Buying &amp; selling watch</h2><p>All article stocks in the F&amp;O scanner universe are checked against pre-market, opening volume and price, sector, and timely news/OI. Only the scanner’s 3-minute rule confirms a signal.</p></div><span className="filingsCount">{articleOutlooks.length} stocks assessed</span></div>
+        <div className="filingsHead"><div><span className="deskKicker">TODAY’S ARTICLE STOCKS · MONEYCONTROL + UPSTOX</span><h2>Buying &amp; selling watch</h2><p>All article stocks in the F&amp;O scanner universe are checked against pre-market, opening volume and price, sector, and timely news/OI. Only the scanner’s 5-minute rule confirms a signal.</p></div><span className="filingsCount">{articleOutlooks.length} stocks assessed</span></div>
         {articleOutlooks.length ? <><div className="outlookGrid">{(["BUY", "SELL"] as const).map(direction => {
           const rows = articleOutlooks.filter(row => row.direction === direction);
           return <div className="outlookColumn" key={direction}><div className={`outlookTitle ${direction === "BUY" ? "up" : "down"}`}>{direction === "BUY" ? "POSSIBLE BUYING" : "POSSIBLE SELLING"}<span>{rows.length}</span></div>
@@ -544,7 +575,7 @@ export default function Home() {
       </details>
 
       <section className="desk" aria-label="Scanner decision overview">
-        <div className="deskHead"><div><span className="deskKicker">TODAY AT A GLANCE</span><h2>Movement watch & confirmations</h2><p>Pre-market rows are watch candidates. Only a completed 3-minute break is a confirmed signal.</p></div><div className={health.status === "LIVE" ? "statusChip live" : "statusChip"}>{health.status === "LIVE" ? "● LIVE WORKER" : "● WORKER " + health.status}<small>Heartbeat {timeFmt(health.last_run_at)} IST</small></div></div>
+        <div className="deskHead"><div><span className="deskKicker">TODAY AT A GLANCE</span><h2>Movement watch & confirmations</h2><p>Pre-market rows are watch candidates. Only a completed 5-minute break is a confirmed signal.</p></div><div className={health.status === "LIVE" ? "statusChip live" : "statusChip"}>{health.status === "LIVE" ? "● LIVE WORKER" : "● WORKER " + health.status}<small>Heartbeat {timeFmt(health.last_run_at)} IST</small></div></div>
         <div className="deskGrid">
           <div className="deskPanel"><div className="deskPanelTitle">PRE-MARKET WATCH <span>{preMarketRows.length} selected</span></div>{preMarketRows.length ? rankedPreMarketRows.slice(0, 4).map(row => <div className="deskItem" key={row.id}><div><b>{row.symbol}</b>{sectorBadge(row.symbol, row.movement_direction)}{articleBadge(row.symbol, row.snapshot_time)}<small>{row.movement_direction} · {row.aligned_snapshots}/{row.observed_snapshots} aligned snapshots</small></div><strong>{fmt(row.indicative_gap_pct)}%</strong></div>) : <div className="deskEmpty">No qualified watch candidates for this session.</div>}<div className="deskFoot">NSE snapshot {timeFmt(preMarketSnapshotTime)} IST · {preMarketSnapshotCount}/9 captured{preMarketSnapshotCount > 0 && !preMarketStudyComplete ? " · incomplete" : ""} · indicative only</div></div>
           <div className="deskPanel"><div className="deskPanelTitle">ALIGNED CONFIRMATIONS <span>{preMarketConfirmedRows.length} matched</span></div>{preMarketConfirmedRows.length ? preMarketConfirmedRows.slice(0, 4).map(({signal,premarket}) => <div className="deskItem" key={signal.id}><div><b>{signal.symbol} <em className={signal.signal_type === "BUY" ? "up" : "down"}>{signal.signal_type}</em></b>{sectorBadge(signal.symbol, signal.signal_type)}{patternBadge(signal)}{articleBadge(signal.symbol, signal.signal_time)}<small>{signalClock(signal)} · pre-open {premarket.movement_direction}</small></div><strong>{fmt(signal.score,0)}</strong></div>) : <div className="deskEmpty">No pre-market candidate has an aligned confirmed signal yet.</div>}<div className="deskFoot">Agreement is context; it does not change the signal rule.</div></div>
@@ -822,7 +853,7 @@ export default function Home() {
       </section>
       </details>
 
-      <footer><span>Prime Scanner · NSE F&O universe · 3-minute engine</span><span>{lastRefresh ? "Updated " + lastRefresh.toLocaleTimeString("en-IN") : "Connecting…"}</span></footer>
+      <footer><span>Prime Scanner · NSE F&O universe · 5-minute engine</span><span>{lastRefresh ? "Updated " + lastRefresh.toLocaleTimeString("en-IN") : "Connecting…"}</span></footer>
 
       <style jsx>{`
         .patternFilter { display:flex; flex-direction:column; gap:5px; color:#9bb1cd; font-size:10px; font-weight:700; }
@@ -1059,9 +1090,12 @@ export default function Home() {
         .topTradeCard.confluenceHot, .pineRow.confluenceHot { box-shadow: 0 0 0 2px #fb923c inset, 0 0 18px rgba(251,146,60,.35); }
         .pineRow.confluenceHot { background: rgba(251,146,60,.16); }
         .ltpTag { display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; }
-        .ltpTag em { font-style: normal; font-weight: 700; }
-        .ltpTag.profit, .ltpBlock.profit b { color: #34d399; }
-        .ltpTag.loss, .ltpBlock.loss b { color: #f87171; }
+        .ltpTag em { font-style: normal !important; font-weight: 700; }
+        .ltpTag.profit, .ltpTag.profit b, .ltpTag.profit em, .ltpBlock.profit b { color: #34d399 !important; }
+        .ltpTag.loss, .ltpTag.loss b, .ltpTag.loss em, .ltpBlock.loss b { color: #f87171 !important; }
+        .pineRow.brahmosList { background: rgba(251,146,60,.16); box-shadow: 0 0 0 2px #fb923c inset, 0 0 18px rgba(251,146,60,.35); }
+        .pineRow.watch { opacity: .92; }
+        .watchRows { margin-bottom: 8px; }
         .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
         .topTradeCard.aligned, .pineRow.aligned { box-shadow: 0 0 0 2px #facc15 inset; }
         .pineRow.aligned { background: rgba(250,204,21,.14); }

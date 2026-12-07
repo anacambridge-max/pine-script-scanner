@@ -16,6 +16,8 @@ export type SymbolConfluence = {
   stars: number;
   prime: string[];     // e.g. ["TOP PICK", "PX PRIME", "PT"]
   rtMove: boolean;
+  brahmosWatch: PineRow | null;   // Brahmos V9 setup (watch list) for today
+  rtWatch: PineRow | null;
   tier: "A" | "B" | "C" | "";   // A = Brahmos + Prime, B = Brahmos only (or RT move + Prime), C = other
   label: string;       // "BRAHMOS + TOP PICK + PT"
 };
@@ -46,7 +48,7 @@ export function buildConfluence(rows: PineRow[], signals: PtSignal[] = []): Map<
     const key = norm(symbol);
     let item = map.get(key);
     if (!item) {
-      item = { symbol: key, brahmos: null, stars: 0, prime: [], rtMove: false, tier: "", label: "" };
+      item = { symbol: key, brahmos: null, brahmosWatch: null, rtWatch: null, stars: 0, prime: [], rtMove: false, tier: "", label: "" };
       map.set(key, item);
     }
     return item;
@@ -55,7 +57,10 @@ export function buildConfluence(rows: PineRow[], signals: PtSignal[] = []): Map<
 
   for (const row of rows) {
     const item = get(row.symbol);
-    if (row.script === "BRAHMOS" && row.kind.toUpperCase().includes("BUY")) {
+    if (row.kind.toUpperCase() === "WATCH") {
+      if (row.script === "BRAHMOS") item.brahmosWatch = row;
+      else if (row.script === "RT") item.rtWatch = row;
+    } else if (row.script === "BRAHMOS" && row.kind.toUpperCase().includes("BUY")) {
       // keep the earliest Brahmos signal of the day
       if (!item.brahmos || Date.parse(row.bar_time) < Date.parse(item.brahmos.bar_time)) {
         item.brahmos = row;
@@ -104,3 +109,6 @@ export function rankWithBrahmos<T extends { signal: { symbol: string } }>(
   const used = new Set(front.map(item => norm(item.signal.symbol)));
   return [...front, ...base.filter(item => !used.has(norm(item.signal.symbol)))];
 }
+
+// A stock is on the Brahmos V9 list when it has a Brahmos setup (watch) or a Brahmos signal today.
+export const onBrahmosList = (c: SymbolConfluence | undefined) => !!c && (!!c.brahmos || !!c.brahmosWatch);
