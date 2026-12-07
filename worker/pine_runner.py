@@ -131,6 +131,7 @@ class PineSignalRunner:
         self.brahmos: dict[str, DailyWatch | None] = {}
         self.rt: dict[str, RTWatch | None] = {}
         self._nifty_roc = float('nan')
+        self.symbol_map: dict[str, str] = {}
         self._daily_day: date | None = None
         self._daily_busy = False
         self._nifty: pd.DataFrame | None = None
@@ -191,6 +192,7 @@ class PineSignalRunner:
                 rt_watching = sum(1 for w in rt.values() if w and w.active)
                 print(f"[PINE] brahmos watchlist: {watching} stocks, rest-then-run watch: {rt_watching} stocks, "
                       f"NIFTY roc20={self._nifty_roc:.2f}")
+                self._publish_watchlists(today, brahmos, rt)
                 self.daily = contexts
                 self._daily_day = today
                 print(f"[PINE] daily context ready for {len(contexts)} instruments")
@@ -200,6 +202,35 @@ class PineSignalRunner:
                 self._daily_busy = False
 
         threading.Thread(target=job, daemon=True, name="pine-daily").start()
+
+
+    def _publish_watchlists(self, today: date, brahmos: dict, rt: dict) -> None:
+        """Write today's Brahmos / Rest-Then-Run setups (kind WATCH) so the dashboard can list them
+        before any trigger and can flag every other signal on those stocks."""
+        symbols = self.symbol_map or {}
+        stamp = pd.Timestamp(today.isoformat() + " 08:00", tz=IST).isoformat()
+        rows: list[dict[str, Any]] = []
+        for key, w in brahmos.items():
+            if not (w and w.waiting) or key not in symbols:
+                continue
+            rows.append({
+                "trade_date": today.isoformat(), "script": "BRAHMOS", "symbol": symbols[key], "kind": "WATCH",
+                "bar_time": stamp, "price": _num(w.prev_close), "entry": _num(w.level), "stop_loss": _num(w.low),
+                "target1": None, "target2": None, "note": f"Brahmos setup | level {w.level:.2f}",
+            })
+        for key, w in rt.items():
+            if not (w and w.active) or key not in symbols:
+                continue
+            rows.append({
+                "trade_date": today.isoformat(), "script": "RT", "symbol": symbols[key], "kind": "WATCH",
+                "bar_time": stamp, "price": None, "entry": _num(w.level), "stop_loss": None,
+                "target1": None, "target2": None,
+                "note": f"Rest-then-run watch | {w.fresh_kind or 'ACTIVE'} | level {w.level:.2f}",
+            })
+        for i in range(0, len(rows), 200):
+            self._queue.put(rows[i:i + 200])
+        print(f"[PINE] watchlist published: {sum(1 for r in rows if r['script']=='BRAHMOS')} Brahmos, "
+              f"{sum(1 for r in rows if r['script']=='RT')} RT")
 
     def _fetch_nifty_daily_roc(self, today: date) -> float:
         """NIFTY 20-day rate of change as of yesterday's close (for the Brahmos RS star)."""

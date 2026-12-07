@@ -54,6 +54,7 @@ class ScannerWorker:
             x["instrument_key"]: x.get("trading_symbol") or x["instrument_key"].split("|", 1)[-1]
             for x in self.instruments
         }
+        self.pine.symbol_map = self.instrument_map
         self.company_map = {
             x["instrument_key"]: x.get("company_name") or x.get("trading_symbol") or x["instrument_key"].split("|", 1)[-1]
             for x in self.instruments
