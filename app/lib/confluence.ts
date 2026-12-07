@@ -110,8 +110,8 @@ export function rankWithBrahmos<T extends { signal: { symbol: string } }>(
   return [...front, ...base.filter(item => !used.has(norm(item.signal.symbol)))];
 }
 
-// A stock is on the Brahmos V9 list when it has a Brahmos setup (watch) or a Brahmos signal today.
-export const onBrahmosList = (c: SymbolConfluence | undefined) => !!c && (!!c.brahmos || !!c.brahmosWatch);
+// A stock is on the Brahmos V9 list only when a Brahmos V9 signal fired for it today (setups are not shown).
+export const onBrahmosList = (c: SymbolConfluence | undefined) => !!c && !!c.brahmos;
 
 // ---- TradingView-style merged labels ------------------------------------------------------
 // One card per symbol + side + candle, listing every module that fired on that candle,

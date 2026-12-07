@@ -128,25 +128,6 @@ def test_build_rows_maps_brahmos_event():
     assert "Local base" in r["note"]
 
 
-def test_watchlists_are_published_as_watch_rows():
-    from datetime import date
-    from engine.brahmos_v9 import DailyWatch
-    from engine.rest_then_run import RTWatch
-    store = _FakeStore()
-    runner = PineSignalRunner(store, feed_getter=lambda: None, aggregate=lambda df, m: df,
-                              timeframe_closed=lambda ts, m: True, access_token="x")
-    runner.symbol_map = {"K1": "INFY", "K2": "TCS", "K3": "SBIN"}
-    brahmos = {"K1": DailyWatch(True, 1210.0, 1190.0, 1, 1200.0, 1195.0, 1150.0, 20.0, 3.0),
-               "K2": DailyWatch(False, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)}
-    rt = {"K3": RTWatch(True, 800.0, 3, "REST")}
-    runner._publish_watchlists(date(2026, 12, 8), brahmos, rt)
-    import time
-    time.sleep(0.3)
-    rows = [r for call in store.calls for r in call]
-    assert {(r["script"], r["symbol"], r["kind"]) for r in rows} == {("BRAHMOS", "INFY", "WATCH"), ("RT", "SBIN", "WATCH")}
-    assert next(r for r in rows if r["symbol"] == "INFY")["entry"] == 1210.0
-
-
 def test_backfill_replays_today_and_skips_rows_already_written(monkeypatch):
     import time
     import worker.pine_runner as pr

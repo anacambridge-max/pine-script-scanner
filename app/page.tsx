@@ -364,26 +364,8 @@ export default function Home() {
   const bv9Badge = (symbol: string) => {
     const c = confOf(symbol);
     if (!onBrahmosList(c)) return null;
-    return <span className="brahmosBadge" style={{marginLeft: 8, padding: "2px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, letterSpacing: ".06em", background: "#fb923c", color: "#111827"}} title={c?.brahmos ? "Brahmos V9 signal fired today" : "Brahmos V9 setup (watch list)"}>BRAHMOS V9{c?.stars ? " " + "★".repeat(c.stars) : ""}</span>;
+    return <span className="brahmosBadge" style={{marginLeft: 8, padding: "2px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, letterSpacing: ".06em", background: "#fb923c", color: "#111827"}} title="Brahmos V9 signal fired today">BRAHMOS V9{c?.stars ? " " + "★".repeat(c.stars) : ""}</span>;
   };
-  const brahmosWatch = [...confluence.values()].filter(c => c.brahmosWatch)
-    .map(c => ({c, level: c.brahmosWatch!.entry, ltp: livePrices[c.symbol]?.ltp ?? null}))
-    .map(x => ({...x, away: x.level && x.ltp ? (x.level - x.ltp) / x.ltp * 100 : null}))
-    .sort((a, b) => (a.c.brahmos ? 0 : 1) - (b.c.brahmos ? 0 : 1) || Math.abs(a.away ?? 99) - Math.abs(b.away ?? 99));
-  const rtWatch = [...confluence.values()].filter(c => c.rtWatch)
-    .map(c => ({c, level: c.rtWatch!.entry, ltp: livePrices[c.symbol]?.ltp ?? null}))
-    .map(x => ({...x, away: x.level && x.ltp ? (x.level - x.ltp) / x.ltp * 100 : null}))
-    .sort((a, b) => Math.abs(a.away ?? 99) - Math.abs(b.away ?? 99));
-  const watchRow = (x: {c: {symbol: string; brahmosWatch: PineRow | null; rtWatch: PineRow | null}; level: number | null; ltp: number | null; away: number | null}, row: PineRow | null) => (
-    <div key={x.c.symbol} className="pineRow watch">
-      <span className="pineTime">SETUP</span>
-      <strong>{x.c.symbol}{isAligned(x.c.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
-      <span className="pineKind" title={row?.note ?? ""}>{row?.note ?? ""}</span>
-      <span>Level <b>{x.level == null ? "—" : fmt(x.level)}</b></span>
-      <span>LTP <b>{x.ltp == null ? "—" : fmt(x.ltp)}</b></span>
-      <span>{x.away == null ? "" : x.away > 0 ? `${fmt(x.away)}% below level` : "above level"}</span>
-    </div>
-  );
   const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false});
 
   const commonStockRows = useMemo(() => buildCommonStockRows(signals, [
@@ -452,9 +434,8 @@ export default function Home() {
       </section>
 
       <section className={`pinePanel brahmosPanel`} aria-label="Brahmos V9">
-        <div className="pinePanelHead"><strong>BRAHMOS V9 · 5m (till 09:45)</strong><span>{brahmosRows.length} signals · {brahmosWatch.length} setups</span></div>
+        <div className="pinePanelHead"><strong>BRAHMOS V9 · 5m (till 09:45)</strong><span>{brahmosRows.length} signals</span></div>
         <small className="pinePanelHint">Any signal on a stock from this list is highlighted as BRAHMOS V9 · verify against TradingView before entry</small>
-        {brahmosWatch.length > 0 && <div className="pineRows watchRows">{brahmosWatch.map(x => watchRow(x, x.c.brahmosWatch))}</div>}
         {brahmosRows.length === 0 ? (
           <div className="selectorEmpty">No Brahmos signal yet today. Signals are only taken until 09:45.</div>
         ) : (
@@ -482,36 +463,49 @@ export default function Home() {
         const merged = mergeTvSignals(pineSignals, signals as never[])
           .sort((x, y) => (bv9(y.symbol) ? 1 : 0) - (bv9(x.symbol) ? 1 : 0) || (y.star ? 1 : 0) - (x.star ? 1 : 0) || Date.parse(y.time) - Date.parse(x.time));
         const title = "PRIME SCANNER · TradingView labels · 5m";
+        const cols = [
+          {side: "BUY" as const, label: "▲ BUY", rows: merged.filter(m => m.side === "BUY")},
+          {side: "SELL" as const, label: "▼ SELL", rows: merged.filter(m => m.side === "SELL")},
+        ];
         return (
           <section className="pinePanel" aria-label={title}>
             <div className="pinePanelHead"><strong>{title}</strong><span>{merged.length} signals</span></div>
-            <small className="pinePanelHint">Same labels as the Pine script: PT · PX PRIME · PX S1/TOP PICK · MM PRIME · MM S1/BOTH (orange = TOP PICK / BOTH) · Brahmos V9 stocks on top</small>
-            {merged.length === 0 ? (
-              <div className="selectorEmpty">No signal yet today.</div>
-            ) : (
-              <div className="pineRows">
-                {merged.map(m => (
-                  <div key={m.key} className={`pineRow tvRow ${m.star ? "tvStar" : "tvPlain"}${m.side === "SELL" ? " tvSell" : " tvBuy"}${isAligned(m.symbol) ? " aligned" : ""}${bv9(m.symbol) ? " brahmosList" : ""}`}>
-                    <span className="pineTime">{clock(m.time)}</span>
-                    <strong>{m.symbol}<span className={`sidePill ${m.side === "BUY" ? "buy" : "sell"}`}>{m.side === "BUY" ? "▲ BUY" : "▼ SELL"}</span>{bv9Badge(m.symbol)}{isAligned(m.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
-                    <span className="tvLabel">{m.lines.map(line => <span key={line}>{line}</span>)}</span>
-                    <span>Entry <b>{m.entry == null ? "—" : fmt(m.entry)}</b></span>
-                    <span>SL <b>{m.stop_loss == null ? "—" : fmt(m.stop_loss)}</b></span>
-                    <span>T1 <b>{m.target1 == null ? "—" : fmt(m.target1)}</b></span>
-                    <span>T2 <b>{m.target2 == null ? "—" : fmt(m.target2)}</b></span>
-                    {ltpTag(m.symbol, m.side, m.entry)}
-                  </div>
-                ))}
-              </div>
-            )}
+            <small className="pinePanelHint">Same labels as the Pine script · amber = TOP PICK / BOTH · orange bar = Brahmos V9 signal stock · verify against TradingView before entry</small>
+            <div className="tvCols">
+              {cols.map(col => (
+                <div key={col.side} className="tvCol">
+                  <div className={`tvColHead ${col.side === "BUY" ? "buy" : "sell"}`}><span>{col.label}</span><span>{col.rows.length}</span></div>
+                  {col.rows.length === 0 && <div className="tvEmpty">No {col.side} signal yet today.</div>}
+                  {col.rows.map(m => (
+                    <div key={m.key} className={`tvCard ${col.side === "BUY" ? "buy" : "sell"}${bv9(m.symbol) ? " bv9" : ""}${isAligned(m.symbol) ? " al" : ""}`}>
+                      <div className="tvTop">
+                        <span className="tvTime">{clock(m.time)}</span>
+                        <strong className="tvSym">{m.symbol}</strong>
+                        {bv9Badge(m.symbol)}
+                        {isAligned(m.symbol) && <span className="alignedBadge">ALIGNED</span>}
+                        <span className="tvLtp">{ltpTag(m.symbol, m.side, m.entry)}</span>
+                      </div>
+                      <div className="tvMid">
+                        <span className={`tvChip ${m.star ? "star" : col.side === "BUY" ? "buy" : "sell"}`}>{m.lines.map(line => <span key={line}>{line}</span>)}</span>
+                        <span className="tvNums">
+                          <span>Entry <b>{m.entry == null ? "—" : fmt(m.entry)}</b></span>
+                          <span>SL <b>{m.stop_loss == null ? "—" : fmt(m.stop_loss)}</b></span>
+                          <span>T1 <b>{m.target1 == null ? "—" : fmt(m.target1)}</b></span>
+                          <span>T2 <b>{m.target2 == null ? "—" : fmt(m.target2)}</b></span>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </section>
         );
       })()}
 
       <section className="pinePanel" aria-label="Rest Then Run watch">
-        <div className="pinePanelHead"><strong>REST THEN RUN · watch MOVE (5m)</strong><span>{rtRows.length} signals · {rtWatch.length} setups</span></div>
+        <div className="pinePanelHead"><strong>REST THEN RUN · watch MOVE (5m)</strong><span>{rtRows.length} signals</span></div>
         <small className="pinePanelHint">Daily watch level broken by a 5m close · stop = day low · verify against TradingView before entry</small>
-        {rtWatch.length > 0 && <div className="pineRows watchRows">{rtWatch.map(x => watchRow(x, x.c.rtWatch))}</div>}
         {rtRows.length === 0 ? (
           <div className="selectorEmpty">No watch MOVE yet today.</div>
         ) : (
@@ -1087,25 +1081,37 @@ export default function Home() {
         .pineRow.top-pick { background: rgba(250,204,21,.12); }
         .pineTime { opacity: .7; }
         .brahmosBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #fb923c; color: #111827; }
-        .topTradeCard.confluenceHot, .pineRow.confluenceHot { box-shadow: 0 0 0 2px #fb923c inset, 0 0 18px rgba(251,146,60,.35); }
-        .pineRow.confluenceHot { background: rgba(251,146,60,.16); }
+        .topTradeCard.confluenceHot { box-shadow: 0 0 0 2px #fb923c inset, 0 0 18px rgba(251,146,60,.25); }
+        .pineRow.confluenceHot { background: rgba(251,146,60,.14); box-shadow: inset 3px 0 0 #fb923c; }
         .ltpTag { display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; }
         .ltpTag em { font-style: normal !important; font-weight: 700; }
         .ltpTag.profit, .ltpTag.profit b, .ltpTag.profit em, .ltpBlock.profit b { color: #34d399 !important; }
         .ltpTag.loss, .ltpTag.loss b, .ltpTag.loss em, .ltpBlock.loss b { color: #f87171 !important; }
-        .pineRow.brahmosList { background: rgba(251,146,60,.16); box-shadow: 0 0 0 2px #fb923c inset, 0 0 18px rgba(251,146,60,.35); }
+        .pineRow.brahmosList { background: rgba(251,146,60,.10); box-shadow: inset 3px 0 0 #fb923c; }
         .pineRow.watch { opacity: .92; }
-        .tvRow.tvBuy { border-left: 4px solid #22c55e; }
-        .tvRow.tvSell { border-left: 4px solid #ef4444; }
-        .sidePill { margin-left: 8px; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: .05em; color: #fff; }
-        .sidePill.buy { background: #16a34a; }
-        .sidePill.sell { background: #dc2626; }
-        .tvLabel { display: grid; gap: 1px; font-size: 11px; font-weight: 700; letter-spacing: .03em; padding: 4px 8px; border-radius: 6px; color: #fff; }
-        .tvStar .tvLabel { background: #f59e0b; }
-        .tvPlain .tvLabel { background: #16a34a; }
-        .tvSell.tvPlain .tvLabel { background: #dc2626; }
-        .tvSell.tvStar .tvLabel { background: #ea580c; }
         .watchRows { margin-bottom: 8px; }
+        .tvCols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; align-items: start; }
+        @media (max-width: 900px) { .tvCols { grid-template-columns: 1fr; } }
+        .tvColHead { display: flex; justify-content: space-between; font-weight: 800; font-size: 13px; letter-spacing: .06em; padding: 6px 10px; border-radius: 8px; margin-bottom: 6px; }
+        .tvColHead.buy { background: rgba(34,197,94,.14); color: #4ade80; }
+        .tvColHead.sell { background: rgba(239,68,68,.14); color: #f87171; }
+        .tvEmpty { font-size: 12px; opacity: .6; padding: 8px 10px; }
+        .tvCard { padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.035); border-left: 3px solid transparent; margin-bottom: 6px; display: grid; gap: 6px; }
+        .tvCard.buy { border-left-color: #22c55e; }
+        .tvCard.sell { border-left-color: #ef4444; }
+        .tvCard.bv9 { background: rgba(251,146,60,.10); border-left-color: #fb923c; }
+        .tvCard.al { box-shadow: 0 0 0 1px rgba(250,204,21,.55) inset; }
+        .tvTop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .tvTime { font-size: 12px; opacity: .65; font-variant-numeric: tabular-nums; }
+        .tvSym { font-size: 14px; }
+        .tvLtp { margin-left: auto; font-size: 12px; }
+        .tvMid { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .tvChip { display: inline-grid; gap: 1px; width: fit-content; padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: .03em; color: #fff; line-height: 1.35; }
+        .tvChip.buy { background: #16a34a; }
+        .tvChip.sell { background: #dc2626; }
+        .tvChip.star { background: #f59e0b; }
+        .tvNums { display: flex; gap: 12px; font-size: 12px; color: #9fb0c7; flex-wrap: wrap; }
+        .tvNums b { color: #e5edf7; }
         .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
         .topTradeCard.aligned, .pineRow.aligned { box-shadow: 0 0 0 2px #facc15 inset; }
         .pineRow.aligned { background: rgba(250,204,21,.14); }
