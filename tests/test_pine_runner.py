@@ -175,3 +175,29 @@ def test_backfill_replays_today_and_skips_rows_already_written(monkeypatch):
     time.sleep(0.3)
     rows = [r for c in store.calls for r in c]
     assert len(rows) == 1 and rows[0]["kind"] == "TOP PICK BUY" and rows[0]["note"].startswith("3* W")
+
+
+def test_tv_tail_is_dropped_from_every_day():
+    from worker.tv_data import drop_tv_tail
+    times = ["2026-09-21 15:05", "2026-09-21 15:10", "2026-09-21 15:15", "2026-09-21 15:25", "2026-09-22 09:15", "2026-09-22 15:10"]
+    frame = pd.DataFrame({"timestamp": [pd.Timestamp(t).tz_localize("Asia/Kolkata") for t in times], "v": range(6)})
+    out = drop_tv_tail(frame)
+    assert list(out["v"]) == [0, 1, 4, 5]          # 15:15 and 15:25 gone, 15:10 kept, other days untouched
+
+
+def test_emit_feeds_the_engines_the_tradingview_series(monkeypatch):
+    import worker.pine_runner as pr
+    seen = {}
+    def grab(stock, daily, nifty):
+        seen["last"] = stock["ts"].iloc[-1]
+        return []
+    monkeypatch.setattr(pr, "run_pxs1", grab)
+    monkeypatch.setattr(pr, "run_morning_buy", lambda *a, **k: [])
+    monkeypatch.setattr(pr, "run_rt", lambda *a, **k: [])
+    monkeypatch.setattr(pr, "run_brahmos", lambda *a, **k: [])
+    runner = PineSignalRunner(_FakeStore(), feed_getter=lambda: None, aggregate=lambda df, m: df,
+                              timeframe_closed=lambda t, m: True, access_token="x")
+    stock = pd.DataFrame({"ts": [pd.Timestamp(f"2026-09-21 {t}").tz_localize("Asia/Kolkata") for t in ("15:05", "15:10", "15:15", "15:25")],
+                          "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0})
+    runner._emit("X", "K", stock, object(), None, date(2026, 9, 22), "t")
+    assert seen["last"].strftime("%H:%M") == "15:10"
