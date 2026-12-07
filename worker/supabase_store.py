@@ -335,6 +335,22 @@ class SupabaseStore:
             data=json.dumps(rows),
         )
 
+    def update_pine_outcomes(self, rows: list[dict[str, Any]]) -> None:
+        """Write the measured outcome of each Pine signal (updates the existing rows in place)."""
+        if not rows:
+            return
+        keys = ("trade_date", "script", "symbol", "kind", "bar_time", "price", "entry", "stop_loss", "target1", "target2", "note",
+                "ref_price", "outcome_status", "first_hit", "hit_t2", "minutes_to_hit",
+                "ret_15", "ret_30", "ret_60", "ret_eod", "mfe_pct", "mae_pct")
+        uniform = [{k: row.get(k) for k in keys} for row in rows]  # PostgREST needs identical keys in every row
+        for start in range(0, len(uniform), 500):
+            self._request(
+                "POST",
+                "pine_signals?on_conflict=trade_date,script,symbol,kind,bar_time",
+                headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+                data=json.dumps(uniform[start:start + 500]),
+            )
+
     def get_today_confirmed_signals(self) -> list[dict[str, Any]]:
         """Return today's confirmed signals for one-time sector backfill."""
         day = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
