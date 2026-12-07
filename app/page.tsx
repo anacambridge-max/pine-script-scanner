@@ -369,7 +369,15 @@ export default function Home() {
     }
   };
   const cardBuy = rankWithBrahmos(topBuys, confluence, brahmosItem)[0];
-  const cardSell = topSells[0];
+  // No PT SELL yet (or PT rows missing): fall back to the best Pine SELL (TOP PICK > PRIME > S1, earliest first).
+  const sellRank = (kind: string) => (kind.startsWith("TOP PICK") ? 0 : kind.startsWith("PRIME") ? 1 : 2);
+  const pineSell = pineSignals
+    .filter(row => (row.script === "PXS1" || row.script === "MORNING") && /SELL$/.test(row.kind.toUpperCase()))
+    .sort((a, b) => sellRank(a.kind) - sellRank(b.kind) || Date.parse(a.bar_time) - Date.parse(b.bar_time))[0];
+  const cardSell = topSells[0] ?? (pineSell ? ({
+    signal: {symbol: pineSell.symbol, signal_type: "SELL", signal_state: "CONFIRMED", entry: pineSell.entry, stop_loss: pineSell.stop_loss, target1: pineSell.target1, target2: pineSell.target2, ltp: pineSell.price},
+    tier: `${pineSell.kind} · Pine signal`, reasons: [],
+  }) as unknown as typeof selectorRows[number] : undefined);
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
     .sort((a, b) => (a.tier === "A" ? 0 : 1) - (b.tier === "A" ? 0 : 1) || Date.parse(b.brahmos!.bar_time) - Date.parse(a.brahmos!.bar_time));
   const rtRows = pineSignals.filter(row => row.script === "RT" && row.kind.toUpperCase().includes("MOVE"));
