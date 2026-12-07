@@ -9,6 +9,7 @@ export const maxDuration = 60;
 
 const BASE = ["trade_date", "script", "symbol", "kind", "bar_time", "entry", "stop_loss", "target1", "target2", "note"];
 const OUTCOME = ["ref_price", "outcome_status", "first_hit", "hit_t2", "minutes_to_hit", "ret_15", "ret_30", "ret_60", "ret_eod", "mfe_pct", "mae_pct"];
+const PEAK = ["peak_price", "peak_time", "minutes_to_peak"];
 const PT_COLUMNS = "symbol,signal_type,score,grade,entry,stop_loss,target1,target2,setup,signal_time,metadata";
 
 const todayIst = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -31,7 +32,7 @@ async function fetchAll(base: string, key: string, table: string, params: Record
 }
 
 const SUMMARY_HEAD = ["Group", "Signals", "Measured", "T1 first", "SL first", "Same-candle (unknown)", "Neither", "Win rate % (T1 vs SL)",
-  "Avg 30m %", "Avg 60m %", "Avg close %", "Avg best move %", "Avg worst move %", "% green at close"];
+  "Avg 30m %", "Avg 60m %", "Avg close %", "Avg best move %", "Avg worst move %", "% green at close", "Avg min to top", "Avg given back from top %"];
 const DARK = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FF1F2937" } };
 
 function addSummary(sheet: ExcelJS.Worksheet, title: string, lines: SummaryLine[]) {
@@ -40,7 +41,7 @@ function addSummary(sheet: ExcelJS.Worksheet, title: string, lines: SummaryLine[
   head.font = { bold: true, color: { argb: "FFFFFFFF" } };
   head.eachCell(c => { c.fill = DARK; c.alignment = { wrapText: true, vertical: "middle" }; });
   for (const l of lines) {
-    sheet.addRow([l.group, l.signals, l.measured, l.t1, l.sl, l.ambiguous, l.none, l.winRate, l.avg30, l.avg60, l.avgEod, l.avgMfe, l.avgMae, l.posEod]);
+    sheet.addRow([l.group, l.signals, l.measured, l.t1, l.sl, l.ambiguous, l.none, l.winRate, l.avg30, l.avg60, l.avgEod, l.avgMfe, l.avgMae, l.posEod, l.avgMinToPeak, l.avgGiveback]);
   }
   sheet.addRow([]);
 }
@@ -62,18 +63,17 @@ export async function GET(request: Request) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return NextResponse.json({ error: "Bad date." }, { status: 400 });
 
   const range = { and: `(trade_date.gte.${from},trade_date.lte.${to})`, order: "trade_date.asc,bar_time.asc" };
-  let raw: Record<string, unknown>[];
+  // newest schema first; older databases (migrations not run yet) fall back to fewer columns
+  let raw: Record<string, unknown>[] | null = null;
   let hasOutcomes = true;
-  try {
-    raw = await fetchAll(supabaseUrl, key, "pine_signals", { select: [...BASE, ...OUTCOME].join(","), ...range });
-  } catch {
-    hasOutcomes = false; // outcome columns not created yet (run supabase/migrations/20261209_pine_outcomes.sql)
+  for (const columns of [[...BASE, ...OUTCOME, ...PEAK], [...BASE, ...OUTCOME], BASE]) {
     try {
-      raw = await fetchAll(supabaseUrl, key, "pine_signals", { select: BASE.join(","), ...range });
-    } catch {
-      return NextResponse.json({ error: "Pine signal query failed." }, { status: 502 });
-    }
+      raw = await fetchAll(supabaseUrl, key, "pine_signals", { select: columns.join(","), ...range });
+      hasOutcomes = columns.length > BASE.length;
+      break;
+    } catch { /* try the next, smaller column list */ }
   }
+  if (!raw) return NextResponse.json({ error: "Pine signal query failed." }, { status: 502 });
   const rows = enrich(raw as unknown as ExportRow[]);
 
   let pt: Record<string, unknown>[] = [];
@@ -100,7 +100,7 @@ export async function GET(request: Request) {
     { header: "Risk %", key: "risk_pct", width: 8 }, { header: "First hit", key: "first_hit", width: 11 }, { header: "T2 reached", key: "hit_t2", width: 10 },
     { header: "Min to hit", key: "minutes_to_hit", width: 9 },
     { header: "After 15m %", key: "ret_15", width: 10 }, { header: "After 30m %", key: "ret_30", width: 10 }, { header: "After 60m %", key: "ret_60", width: 10 },
-    { header: "At close %", key: "ret_eod", width: 10 }, { header: "Best move %", key: "mfe_pct", width: 10 }, { header: "Worst move %", key: "mae_pct", width: 10 },
+    { header: "At close %", key: "ret_eod", width: 10 }, { header: "Best move %", key: "mfe_pct", width: 10 }, { header: "Top price", key: "peak_price", width: 10 }, { header: "Top time", key: "peak_time", width: 9 }, { header: "Min to top", key: "minutes_to_peak", width: 9 }, { header: "Given back %", key: "giveback_pct", width: 10 }, { header: "Worst move %", key: "mae_pct", width: 10 },
     { header: "Outcome status", key: "outcome_status", width: 10 }, { header: "Note", key: "note", width: 60 },
   ];
   for (const r of rows) {

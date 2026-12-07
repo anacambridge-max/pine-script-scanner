@@ -6,11 +6,12 @@ export type ExportRow = {
   ref_price?: number | null; outcome_status?: string | null; first_hit?: string | null; hit_t2?: boolean | null;
   minutes_to_hit?: number | null; ret_15?: number | null; ret_30?: number | null; ret_60?: number | null;
   ret_eod?: number | null; mfe_pct?: number | null; mae_pct?: number | null;
+  peak_price?: number | null; peak_time?: string | null; minutes_to_peak?: number | null;
 };
 
 export type Enriched = ExportRow & {
   time: string; side: "BUY" | "SELL" | ""; stars: number | null; w: boolean; bucket: string;
-  risk_pct: number | null; brahmos_same_day: boolean; confluence: number; scripts_on_side: string;
+  risk_pct: number | null; giveback_pct: number | null; brahmos_same_day: boolean; confluence: number; scripts_on_side: string;
 };
 
 export const SCRIPT_NAMES: Record<string, string> = {
@@ -66,6 +67,8 @@ export function enrich(rows: ExportRow[]): Enriched[] {
       entry, stop_loss: stop, target1: num(r.target1), target2: num(r.target2),
       ref_price: num(r.ref_price), ret_15: num(r.ret_15), ret_30: num(r.ret_30), ret_60: num(r.ret_60), ret_eod: num(r.ret_eod),
       mfe_pct: num(r.mfe_pct), mae_pct: num(r.mae_pct), minutes_to_hit: num(r.minutes_to_hit),
+      peak_price: num(r.peak_price), minutes_to_peak: num(r.minutes_to_peak),
+      giveback_pct: num(r.mfe_pct) != null && num(r.ret_eod) != null ? Math.round((num(r.mfe_pct)! - num(r.ret_eod)!) * 1000) / 1000 : null,
       time: t.text, side, stars: head.stars, w: head.w, bucket: timeBucket(t.h * 60 + t.m),
       risk_pct: entry && stop ? Math.round(Math.abs(entry - stop) / entry * 10000) / 100 : null,
       brahmos_same_day: brahmosDays.has(`${r.trade_date}|${r.symbol}`),
@@ -77,7 +80,7 @@ export function enrich(rows: ExportRow[]): Enriched[] {
 
 export type SummaryLine = {
   group: string; signals: number; measured: number; t1: number; sl: number; ambiguous: number; none: number;
-  winRate: number | null; avg30: number | null; avg60: number | null; avgEod: number | null; avgMfe: number | null; avgMae: number | null; posEod: number | null;
+  winRate: number | null; avg30: number | null; avg60: number | null; avgEod: number | null; avgMfe: number | null; avgMae: number | null; posEod: number | null; avgMinToPeak: number | null; avgGiveback: number | null;
 };
 
 const mean = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 1000) / 1000 : null);
@@ -97,6 +100,7 @@ export function summarize(rows: Enriched[], keyOf: (r: Enriched) => string): Sum
       winRate: t1 + sl ? Math.round(t1 / (t1 + sl) * 1000) / 10 : null,
       avg30: mean(vals(rs, "ret_30")), avg60: mean(vals(rs, "ret_60")), avgEod: mean(eod),
       avgMfe: mean(vals(rs, "mfe_pct")), avgMae: mean(vals(rs, "mae_pct")),
+      avgMinToPeak: mean(vals(rs, "minutes_to_peak")), avgGiveback: mean(vals(rs, "giveback_pct")),
       posEod: eod.length ? Math.round(eod.filter(x => x > 0).length / eod.length * 1000) / 10 : null,
     };
   });

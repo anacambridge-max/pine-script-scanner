@@ -43,3 +43,16 @@ def test_no_entry_uses_signal_close_and_status_turns_final_at_1510():
     f = _frame([100, 100.5, 101.0], start="2026-09-22 15:05")
     out = compute_outcome("RT MOVE BUY", ts, None, None, None, None, f)
     assert out["ref_price"] == 100 and out["first_hit"] is None and out["outcome_status"] == "FINAL"
+
+
+def test_peak_price_time_and_minutes_to_peak():
+    f = _frame([100, 100.0, 100.4, 101.0, 100.6, 100.2], highs=[100.2, 100.2, 100.6, 101.5, 100.8, 100.4])
+    out = compute_outcome("S1 BUY", SIGNAL, 100.0, 99.0, 102.0, None, f)
+    assert out["peak_price"] == 101.5 and out["peak_time"] == "09:40"
+    assert out["minutes_to_peak"] == 15          # candle 09:40-09:45 ends 15 min after the 09:25 candle closed (09:30)
+
+
+def test_no_peak_when_price_never_moves_in_favour():
+    f = _frame([100, 99.5, 99.0], highs=[100.2, 99.8, 99.3])
+    out = compute_outcome("S1 BUY", SIGNAL, 100.0, 98.0, 102.0, None, f)
+    assert out["peak_price"] is None and out["mfe_pct"] == 0.0
