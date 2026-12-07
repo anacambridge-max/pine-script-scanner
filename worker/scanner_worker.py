@@ -26,6 +26,9 @@ from worker.outcomes import OutcomeMonitor
 from worker.market_context import MarketContext
 
 
+SCAN_TIMEFRAME = 5  # every signal in this project is a 5-minute candle signal
+
+
 class ScannerWorker:
     def __init__(self):
         token = os.getenv("UPSTOX_ACCESS_TOKEN")
@@ -34,6 +37,7 @@ class ScannerWorker:
 
         self.access_token = token
         self.engine = PrimeEngine(PrimeConfig(
+            allow_3m=False, allow_5m=True,
             signal_mode="QUALITY PRIME", use_ema_filter=True,
             require_follow_through=True, opening_impulse_range_exception=True,
         ))
@@ -139,6 +143,36 @@ class ScannerWorker:
                     return
                 time.sleep(1)
 
+    def live_price_rows(self, sent: dict[str, Any]) -> list[dict[str, Any]]:
+        """Latest price of every instrument that changed since the last send (today only)."""
+        today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+        rows = []
+        for key, (price, ts) in list(self.feed.latest_price.items()):
+            if ts.date() != today:
+                continue
+            symbol = self.instrument_map.get(key, key)
+            if sent.get(symbol) == (price, ts):
+                continue
+            sent[symbol] = (price, ts)
+            rows.append({"symbol": symbol, "ltp": price, "ltp_time": ts.isoformat()})
+        return rows
+
+    def _live_price_loop(self) -> None:
+        """Push the latest price of every stock to Supabase every ~10 s (own thread)."""
+        sent: dict[str, Any] = {}
+        while self.running:
+            try:
+                rows = self.live_price_rows(sent)
+                if rows:
+                    self.supabase.upsert_live_prices(rows)
+            except Exception as exc:
+                sent.clear()  # resend everything next round
+                print(f"[LTP WARNING] {exc!r}")
+            for _ in range(10):
+                if not self.running:
+                    return
+                time.sleep(1)
+
     def _premarket_study_loop(self) -> None:
         # Poll frequently enough to capture each minute from 09:00 through
         # 09:08 IST. _run_nse_premarket_study deduplicates by minute, so these
@@ -191,10 +225,10 @@ class ScannerWorker:
 
         try:
             self.pine.on_minute(symbol, instrument_key, one_minute, completed_1m_ts)
-        except Exception as exc:  # Pine ports must never break the live 3m scanner
+        except Exception as exc:  # Pine ports must never break the live 5m scanner
             print(f"[PINE ERROR] {symbol}: {exc!r}")
 
-        for timeframe in (3,):
+        for timeframe in (SCAN_TIMEFRAME,):
             if timeframe != 1 and not self._timeframe_bar_is_closed(
                 completed_1m_ts, timeframe
             ):
@@ -273,7 +307,7 @@ class ScannerWorker:
                             }
                     candle_ts = pd.Timestamp(result["timestamp"])
                     result["opening_candle"] = {
-                        "is_opening": candle_ts.hour == 9 and candle_ts.minute == 15 and timeframe == 3,
+                        "is_opening": candle_ts.hour == 9 and candle_ts.minute == 15,
                         "body_ratio": result.get("body_ratio"), "close_location": result.get("close_location"),
                         "range_expansion": result.get("range_expansion"),
                         "volume_multiple": result.get("volume_multiple"),
@@ -640,6 +674,7 @@ class ScannerWorker:
             daemon=True,
         )
         self._heartbeat_thread.start()
+        threading.Thread(target=self._live_price_loop, name="live-prices", daemon=True).start()
         self._premarket_thread = threading.Thread(
             target=self._premarket_study_loop,
             name="nse-premarket-study",
@@ -649,7 +684,7 @@ class ScannerWorker:
 
         print(
             f"Prime live scanner starting with {len(self.instrument_map)} "
-            "F&O stock underlyings — 3m PDH/PDL + 2x volume mode..."
+            "F&O stock underlyings — 5m PDH/PDL + 2x volume mode..."
         )
         # Retry the morning scan independently so startup before 09:00 does
         # not miss the fresh-news window or block the NSE snapshot collector.

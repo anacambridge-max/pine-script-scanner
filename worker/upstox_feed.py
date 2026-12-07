@@ -29,6 +29,8 @@ class UpstoxV3Feed:
         self._last_live_ts: dict[str, pd.Timestamp] = {}
         self._last_emitted_ts: dict[str, pd.Timestamp] = {}
         self._message_count = 0
+        # Latest price per instrument: the close of the newest 1-minute candle seen.
+        self.latest_price: dict[str, tuple[float, pd.Timestamp]] = {}
         self.last_data_at = 0.0
         self.last_message_at = 0.0
         self.connected_at = 0.0
@@ -133,6 +135,8 @@ class UpstoxV3Feed:
 
             if abs((pd.Timestamp.now(tz="Asia/Kolkata") - ts).total_seconds()) <= 120:
                 self.last_data_at = time.time()
+
+            self.latest_price[instrument_key] = (float(candle["close"]), ts)
 
             self._bars[instrument_key][ts] = {
                 "timestamp": ts,

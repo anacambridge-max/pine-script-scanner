@@ -44,6 +44,14 @@ type Signal = {
   metadata?: { timeframe?: string; company_name?: string; sector?: string; sector_change_percent?: number; sector_rank?: number; sector_rank_type?: string; score_breakdown?: Record<string, unknown>; outcome?: {version?:number}; daily_context?: DailyContext; movement_evidence?: MovementEvidence; opening_candle?: {is_opening?: boolean}; full_result?: {timestamp?: string; body_ratio?: number; close_location?: number; range_expansion?: number} };
 };
 
+// Profit/loss of a signal against its entry. SELL gains when the price falls.
+const pnlPct = (side: string, entry: number | null | undefined, ltp: number | null | undefined) => {
+  if (entry == null || ltp == null || !entry) return null;
+  const move = (ltp - entry) / entry * 100;
+  return side === "SELL" ? -move : move;
+};
+const pnlTone = (pct: number | null) => pct == null || Math.abs(pct) < 0.005 ? "flat" : pct > 0 ? "profit" : "loss";
+
 const fmt = (value: number | null, digits = 2) =>
   value === null || value === undefined || Number.isNaN(Number(value)) ? "—" : Number(value).toFixed(digits);
 
@@ -113,7 +121,8 @@ export default function Home() {
   const [hotError, setHotError] = useState("");
   const [preMarketError, setPreMarketError] = useState("");
   const [health, setHealth] = useState<{status: string; last_run_at: string | null; universe_count: number}>({status: "CHECKING", last_run_at: null, universe_count: 0});
-  const [pineSignals, setPineSignals] = useState<{id: number; script: "PXS1" | "MORNING"; symbol: string; kind: string; bar_time: string; price: number | null; entry: number | null; stop_loss: number | null; target1: number | null; target2: number | null; note: string | null}[]>([]);
+  const [pineSignals, setPineSignals] = useState<{id: number; script: "PXS1" | "MORNING" | "BRAHMOS" | "RT"; symbol: string; kind: string; bar_time: string; price: number | null; entry: number | null; stop_loss: number | null; target1: number | null; target2: number | null; note: string | null}[]>([]);
+  const [livePrices, setLivePrices] = useState<Record<string, {ltp: number; time: string}>>({});
   const [performance, setPerformance] = useState<{tracked:number; complete:number; pending:number; firstHit:{target:number;stop:number;ambiguous:number;neither:number}; medianReturnPct:Record<string,number|null>; scoreBands:Array<{label:string;sample:number;medianReturn60Pct:number|null}>; sufficientSample:boolean} | null>(null);
 
   async function loadPerformance() {
@@ -178,6 +187,16 @@ export default function Home() {
     }
   }
 
+  async function loadLivePrices() {
+    try {
+      const response = await fetch("/api/live-prices", { cache: "no-store" });
+      const payload = await response.json();
+      if (response.ok) setLivePrices(payload.prices ?? {});
+    } catch {
+      // Keep the last prices; LTP simply stays at the last known value.
+    }
+  }
+
   async function loadPineSignals() {
     try {
       const response = await fetch("/api/pine-signals", { cache: "no-store" });
@@ -212,6 +231,8 @@ export default function Home() {
     loadPerformance();
     const timer = window.setInterval(loadSignals, 15000);
     loadPineSignals();
+    loadLivePrices();
+    const priceTimer = window.setInterval(loadLivePrices, 5000);
     const pineTimer = window.setInterval(loadPineSignals, 15000);
     const healthTimer = window.setInterval(loadHealth, 15000);
     const hotTimer = window.setInterval(loadHotStocks, 30000);
@@ -220,6 +241,7 @@ export default function Home() {
     const performanceTimer = window.setInterval(loadPerformance, 60000);
     return () => {
       window.clearInterval(timer);
+      window.clearInterval(priceTimer);
       window.clearInterval(healthTimer);
       window.clearInterval(hotTimer);
       window.clearInterval(preMarketTimer);
@@ -299,6 +321,19 @@ export default function Home() {
       .sort((a, b) => Number(b.signal.score || 0) - Number(a.signal.score || 0));
   }, [preMarketRows, signals]);
 
+  const alignedSymbols = new Set(preMarketConfirmedRows.map(row => String(row.signal.symbol || "").trim().toUpperCase()));
+  const isAligned = (symbol: string) => alignedSymbols.has(String(symbol || "").trim().toUpperCase());
+  const ltpTag = (symbol: string, side: string, entry: number | null | undefined) => {
+    const ltp = livePrices[symbol]?.ltp ?? null;
+    const pct = pnlPct(side, entry, ltp);
+    return (
+      <span className={`ltpTag ${pnlTone(pct)}`} title="Last traded price and move since entry (SELL: a falling price is profit)">
+        LTP <b>{ltp == null ? "—" : fmt(ltp)}</b>
+        {pct != null && <em>{pct > 0 ? "+" : ""}{fmt(pct)}%</em>}
+      </span>
+    );
+  };
+
   const selectorRows = filtered
     .filter(s => s.signal_state === "CONFIRMED" && ["BUY", "SELL"].includes(s.signal_type))
     .map(signal => ({signal, ...selectionRules(signal, contextBySymbol.get(signal.symbol)?.daily_context)}));
@@ -349,8 +384,8 @@ export default function Home() {
 
       <section className="topTrades" aria-label="Top confirmed trades">
         {[{side: "BUY", item: topBuys[0]}, {side: "SELL", item: topSells[0]}].map(({side, item}) => (
-          <div key={side} className={`topTradeCard ${side.toLowerCase()}`}>
-            <span className="topTradeSide">TOP {side}</span>
+          <div key={side} className={`topTradeCard ${side.toLowerCase()}${item && isAligned(item.signal.symbol) ? " aligned" : ""}`}>
+            <span className="topTradeSide">TOP {side}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}</span>
             {item ? (
               <>
                 <strong>{item.signal.symbol}</strong>
@@ -358,6 +393,8 @@ export default function Home() {
                   <span>Entry<b>{item.signal.entry == null ? "—" : fmt(item.signal.entry)}</b></span>
                   <span>SL<b>{item.signal.entry && item.signal.stop_loss ? `${fmt(Math.abs(item.signal.entry - item.signal.stop_loss) / item.signal.entry * 100)}%` : "—"}</b></span>
                   <span>T1<b>{item.signal.target1 == null ? "—" : fmt(item.signal.target1)}</b></span>
+                  <span className={`ltpBlock ${pnlTone(pnlPct(side, item.signal.entry, livePrices[item.signal.symbol]?.ltp ?? null))}`}>LTP<b>{livePrices[item.signal.symbol] ? fmt(livePrices[item.signal.symbol].ltp) : "—"}</b></span>
+                  {(() => { const pct = pnlPct(side, item.signal.entry, livePrices[item.signal.symbol]?.ltp ?? null); return <span className={`ltpBlock ${pnlTone(pct)}`}>P/L<b>{pct == null ? "—" : `${pct > 0 ? "+" : ""}${fmt(pct)}%`}</b></span>; })()}
                 </div>
                 <small>{item.tier}</small>
               </>
@@ -365,7 +402,7 @@ export default function Home() {
           </div>
         ))}
       </section>
-      {(["PXS1", "MORNING"] as const).map(script => {
+      {(["PXS1"] as const).map(script => {
         const rows = pineSignals.filter(row => row.script === script && (script !== "PXS1" || row.kind.startsWith("TOP PICK")));
         const title = script === "PXS1" ? "PRIME × S1 · 5m (TradingView port)" : "MORNING MOVERS FIX · 5m (TradingView port)";
         const hint = script === "PXS1" ? "TOP PICK only (PRIME + S1 on the same side)" : "PRIME, S1 BUY, BOTH, EVENING_W";
@@ -378,14 +415,15 @@ export default function Home() {
             ) : (
               <div className="pineRows">
                 {rows.map(row => (
-                  <div key={row.id} className={`pineRow ${row.kind.toLowerCase().replace(/\s+/g, "-")}`}>
+                  <div key={row.id} className={`pineRow ${row.kind.toLowerCase().replace(/\s+/g, "-")}${isAligned(row.symbol) ? " aligned" : ""}`}>
                     <span className="pineTime">{new Date(row.bar_time).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false})}</span>
-                    <strong>{row.symbol}</strong>
+                    <strong>{row.symbol}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
                     <span className="pineKind" title={row.note ?? ""}>{row.kind}</span>
                     <span>Entry <b>{row.entry == null ? "—" : fmt(row.entry)}</b></span>
                     <span>SL <b>{row.stop_loss == null ? "—" : fmt(row.stop_loss)}</b></span>
                     <span>T1 <b>{row.target1 == null ? "—" : fmt(row.target1)}</b></span>
                     <span>T2 <b>{row.target2 == null ? "—" : fmt(row.target2)}</b></span>
+                    {ltpTag(row.symbol, row.kind.includes("SELL") ? "SELL" : "BUY", row.entry)}
                   </div>
                 ))}
               </div>
@@ -395,7 +433,7 @@ export default function Home() {
       })}
 
       <section className="cards">
-        <div className="card"><div className="cardTop"><span>CONFIRMED TODAY</span><span className="miniIcon">◷</span></div><strong>{signals.length}</strong><small>3-minute signals</small></div>
+        <div className="card"><div className="cardTop"><span>CONFIRMED TODAY</span><span className="miniIcon">◷</span></div><strong>{signals.length}</strong><small>5-minute signals</small></div>
         <div className="card buy"><div className="cardTop"><span>BUY CONFIRMED</span><span className="miniIcon">↗</span></div><strong>{buys}</strong><small>PDH close-break</small></div>
         <div className="card sell"><div className="cardTop"><span>SELL CONFIRMED</span><span className="miniIcon">↘</span></div><strong>{sells}</strong><small>PDL close-break</small></div>
         <div className="card"><div className="cardTop"><span>AVG SCORE</span><span className="miniIcon">★</span></div><strong>{avgScore}</strong><small>{topSector ? `Top signal sector: ${topSector}` : "Waiting for sector data"}</small></div>
@@ -944,10 +982,17 @@ export default function Home() {
         .pinePanelHead { display: flex; justify-content: space-between; gap: 12px; }
         .pinePanelHint { display: block; opacity: .65; margin: 4px 0 10px; }
         .pineRows { display: grid; gap: 6px; }
-        .pineRow { display: grid; grid-template-columns: 56px 1fr 1.2fr repeat(4, auto); gap: 10px; align-items: center; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.03); }
+        .pineRow { display: grid; grid-template-columns: 56px 1fr 1.2fr repeat(5, auto); gap: 10px; align-items: center; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.03); }
         .pineRow.both { background: rgba(52,211,153,.12); }
         .pineRow.top-pick { background: rgba(250,204,21,.12); }
         .pineTime { opacity: .7; }
+        .ltpTag { display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+        .ltpTag em { font-style: normal; font-weight: 700; }
+        .ltpTag.profit, .ltpBlock.profit b { color: #34d399; }
+        .ltpTag.loss, .ltpBlock.loss b { color: #f87171; }
+        .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
+        .topTradeCard.aligned, .pineRow.aligned { box-shadow: 0 0 0 2px #facc15 inset; }
+        .pineRow.aligned { background: rgba(250,204,21,.14); }
         .pineKind { font-size: 11px; letter-spacing: .04em; opacity: .85; }
         @media (max-width: 640px) { .pineRow { grid-template-columns: 1fr 1fr; } }
         @media (max-width: 640px) { .topTrades { grid-template-columns: 1fr; } }

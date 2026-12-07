@@ -313,6 +313,17 @@ class SupabaseStore:
             )
 
 
+    def upsert_live_prices(self, rows: list[dict[str, Any]]) -> None:
+        """Replace the latest price of each symbol (one row per symbol)."""
+        if not rows:
+            return
+        self._request(
+            "POST",
+            "live_prices?on_conflict=symbol",
+            headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+            data=json.dumps(rows),
+        )
+
     def upsert_pine_signals(self, rows: list[dict[str, Any]]) -> None:
         """Insert Pine-port signals; rows that already exist (same unique key) are kept as-is."""
         if not rows:
