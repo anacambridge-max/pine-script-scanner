@@ -52,14 +52,14 @@ test('ranking: Brahmos+Prime first, then Brahmos alone, then the original order'
   assert.deepEqual(ranked.map(x => x.signal.symbol), ['INFY', 'TCS', 'AAA', 'BBB']);
 });
 
-test('watch rows put a stock on the Brahmos list without counting as a signal', () => {
+test('a Brahmos setup (WATCH row) alone does not put a stock on the Brahmos list', () => {
   const { onBrahmosList } = load('app/lib/confluence.ts');
   const map = buildConfluence([
     row(1, 'BRAHMOS', 'INFY', 'WATCH', '2026-12-08T02:30:00Z', 'Brahmos setup | level 1210.00'),
     row(2, 'PXS1', 'INFY', 'TOP PICK BUY'),
   ]);
   const infy = map.get('INFY');
-  assert.equal(onBrahmosList(infy), true);
+  assert.equal(onBrahmosList(infy), false);
   assert.equal(infy.brahmos, null);
   assert.ok(infy.prime.includes('TOP PICK'));
 });
