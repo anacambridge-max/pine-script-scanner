@@ -145,3 +145,33 @@ def test_watchlists_are_published_as_watch_rows():
     rows = [r for call in store.calls for r in call]
     assert {(r["script"], r["symbol"], r["kind"]) for r in rows} == {("BRAHMOS", "INFY", "WATCH"), ("RT", "SBIN", "WATCH")}
     assert next(r for r in rows if r["symbol"] == "INFY")["entry"] == 1210.0
+
+
+def test_backfill_replays_today_and_skips_rows_already_written(monkeypatch):
+    import time
+    import worker.pine_runner as pr
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    today = now.date()
+    ts = pd.Timestamp(f"{today} 09:25").tz_localize("Asia/Kolkata")
+    frame = pd.DataFrame({
+        "timestamp": [ts - pd.Timedelta(minutes=5), ts], "open": [100.0, 101.0], "high": [101.0, 103.0],
+        "low": [99.5, 100.5], "close": [100.8, 102.5], "volume": [1000.0, 5000.0], "source_count": [5, 5],
+    })
+    ev = lambda *a, **k: [{"kind": "TOP_PICK", "side": "BUY", "ts": ts, "entry": 102.5, "stop": 100.5, "t1": 104.5,
+                           "t2": 106.5, "stars": 3, "w": True}]
+    monkeypatch.setattr(pr, "run_pxs1", ev)
+    monkeypatch.setattr(pr, "run_morning_buy", lambda *a, **k: [])
+    monkeypatch.setattr(pr, "run_rt", lambda *a, **k: [])
+    monkeypatch.setattr(pr, "run_brahmos", lambda *a, **k: [])
+    store = _FakeStore()
+    runner = PineSignalRunner(store, feed_getter=lambda: None, aggregate=lambda df, m: df,
+                              timeframe_closed=lambda t, m: True, access_token="x")
+    runner.symbol_map = {"K1": "INFY"}
+    runner.daily = {"K1": object()}
+    runner._daily_day = today            # pretend the daily context is ready
+    runner._fetch_nifty = lambda d: None  # no network in tests
+    assert runner.backfill_today({"K1": frame}, wait_seconds=1) == 1
+    assert runner.backfill_today({"K1": frame}, wait_seconds=1) == 0   # already written, not duplicated
+    time.sleep(0.3)
+    rows = [r for c in store.calls for r in c]
+    assert len(rows) == 1 and rows[0]["kind"] == "TOP PICK BUY" and rows[0]["note"].startswith("3* W")
