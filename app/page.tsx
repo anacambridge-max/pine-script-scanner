@@ -354,6 +354,20 @@ export default function Home() {
     signal: {symbol: row.symbol, signal_type: "BUY", signal_state: "CONFIRMED", entry: row.entry, stop_loss: row.stop_loss, target1: row.target1, target2: row.target2, ltp: row.price},
     tier: "BRAHMOS", reasons: [],
   }) as unknown as typeof selectorRows[number];
+  // The Mac app window cannot save downloads itself; it exposes pywebview's save_export, which saves to ~/Downloads.
+  const [exportMsg, setExportMsg] = useState("");
+  const downloadExcel = async (event: React.MouseEvent, days: string) => {
+    const api = (window as unknown as {pywebview?: {api?: {save_export?: (d: string) => Promise<{ok: boolean; path?: string; error?: string}>}}}).pywebview?.api;
+    if (!api?.save_export) return; // normal browser: the link downloads the file
+    event.preventDefault();
+    setExportMsg("Excel ban raha hai…");
+    try {
+      const result = await api.save_export(days);
+      setExportMsg(result.ok ? `Saved: ${result.path}` : `Excel nahi bana: ${result.error}`);
+    } catch {
+      setExportMsg("Excel nahi bana: app se save nahi hua");
+    }
+  };
   const cardBuy = rankWithBrahmos(topBuys, confluence, brahmosItem)[0];
   const cardSell = topSells[0];
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
@@ -408,9 +422,10 @@ export default function Home() {
       </header>
       <div className="exportBar">
         <span>📊 Excel (signals + result + summary)</span>
-        <a href="/api/export?days=1" download>⬇ Aaj</a>
-        <a href="/api/export?days=7" download>⬇ Last 7 din</a>
-        <a href="/api/export?days=all" download>⬇ Sab din</a>
+        <a href="/api/export?days=1" download onClick={e => downloadExcel(e, "1")}>⬇ Aaj</a>
+        <a href="/api/export?days=7" download onClick={e => downloadExcel(e, "7")}>⬇ Last 7 din</a>
+        <a href="/api/export?days=all" download onClick={e => downloadExcel(e, "all")}>⬇ Sab din</a>
+        {exportMsg && <em className="exportMsg">{exportMsg}</em>}
       </div>
 
       <section className="topTrades" aria-label="Top confirmed trades">
@@ -1098,6 +1113,7 @@ export default function Home() {
         .watchRows { margin-bottom: 8px; }
         .exportBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; font-size: 13px; color: #9fb0c7; }
         .exportBar a { padding: 5px 12px; border-radius: 8px; background: #16a34a; color: #fff; font-weight: 700; text-decoration: none; }
+        .exportMsg { font-style: normal; color: #facc15; }
         .exportBar a:hover { background: #15803d; }
         .tvCols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; align-items: start; }
         @media (max-width: 900px) { .tvCols { grid-template-columns: 1fr; } }
