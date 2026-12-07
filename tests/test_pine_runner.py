@@ -111,3 +111,18 @@ def test_live_price_rows_send_only_changes_for_today():
     assert worker.live_price_rows(sent) == []  # unchanged -> nothing to send
     worker.feed.latest_price["K1"] = (1201.0, now + pd.Timedelta(seconds=1))
     assert worker.live_price_rows(sent)[0]["ltp"] == 1201.0
+
+
+def test_build_rows_maps_brahmos_event():
+    import pandas as pd
+    from datetime import date
+    from worker.pine_runner import build_rows
+
+    event = {"ts": pd.Timestamp("2026-12-07 09:35", tz="Asia/Kolkata"), "kind": "BRAHMOS", "side": "BUY",
+             "entry": 130.6, "stop": 129.85, "t1": 132.1, "t2": None, "note": "Local base | ★★ | level 130.40"}
+    rows = build_rows("BRAHMOS", "INFY", [event], date(2026, 12, 7))
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["script"] == "BRAHMOS" and r["kind"] == "BRAHMOS BUY"
+    assert (r["entry"], r["stop_loss"], r["target1"], r["target2"]) == (130.6, 129.85, 132.1, None)
+    assert "Local base" in r["note"]
