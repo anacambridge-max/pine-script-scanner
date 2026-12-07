@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 import queue
 import threading
+import time
 from datetime import date, timedelta
 from typing import Any, Callable
 
@@ -298,6 +299,73 @@ class PineSignalRunner:
         if rows:
             self._nifty = pd.DataFrame(rows).drop_duplicates("ts").sort_values("ts").reset_index(drop=True)
 
+    def _emit(self, symbol: str, instrument_key: str, stock: pd.DataFrame, daily: Any, nifty: Any,
+              today: date, label: str) -> int:
+        """Run every Pine port on this stock's 5m frame and queue today's rows. Returns rows queued."""
+        rows: list[dict[str, Any]] = []
+        for script, runner in (("PXS1", run_pxs1), ("MORNING", run_morning_buy)):
+            events = runner(stock, daily, nifty)
+            rows.extend(build_rows(script, symbol, events, today))
+        rows.extend(build_rows("RT", symbol, run_rt(stock, self.rt.get(instrument_key)), today))
+        rows.extend(build_rows("BRAHMOS", symbol, run_brahmos(stock, self.brahmos.get(instrument_key), self._nifty_roc), today))
+
+        fresh = []
+        for row in rows:
+            key = (row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"])
+            if key not in self._written:
+                fresh.append(row)
+        if fresh:
+            for row in fresh:
+                self._written.add((row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"]))
+            try:
+                self._queue.put_nowait(fresh)
+            except queue.Full:
+                print(f"[PINE] write queue full, dropped {len(fresh)} row(s) for {symbol}")
+                for row in fresh:
+                    self._written.discard((row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"]))
+                return 0
+            print(f"[PINE] {symbol}: queued {len(fresh)} signal(s) at {label}")
+        return len(fresh)
+
+    def backfill_today(self, histories: dict[str, pd.DataFrame], wait_seconds: int = 240) -> int:
+        """Replay today's completed 5m candles through every Pine port once.
+
+        The live path only evaluates a candle when it closes. After a (re)start, or after the market
+        closed, this rebuilds today's signals from the seeded 1-minute history so every panel is filled.
+        The engines are stateful over the whole day, so one pass over the full frame returns all of
+        today's events; rows already written are skipped.
+        """
+        today = pd.Timestamp.now(tz=IST).date()
+        self._ensure_daily(today)
+        deadline = time.time() + wait_seconds
+        while self._daily_day != today and time.time() < deadline:
+            time.sleep(2)
+        if self._daily_day != today:
+            print("[PINE] backfill skipped: daily context not ready")
+            return 0
+        self._fetch_nifty(today)
+        total = 0
+        symbols = self.symbol_map or {}
+        for key, one_minute in histories.items():
+            daily = self.daily.get(key)
+            symbol = symbols.get(key)
+            if daily is None or symbol is None or one_minute is None or one_minute.empty:
+                continue
+            try:
+                frame = self.aggregate(one_minute, 5)
+                if frame.empty:
+                    continue
+                frame = frame[frame["source_count"] == 5]  # only completed 5m candles
+                frame = frame[frame["timestamp"].dt.date >= today - timedelta(days=LOOKBACK_CALENDAR_DAYS)]
+                if frame.empty or not (frame["timestamp"].dt.date == today).any():
+                    continue
+                stock = frame.rename(columns={"timestamp": "ts"})[["ts", "open", "high", "low", "close", "volume"]]
+                total += self._emit(symbol, key, stock, daily, self._nifty, today, "backfill")
+            except Exception as exc:
+                print(f"[PINE] backfill failed for {symbol}: {exc!r}")
+        print(f"[PINE] backfill done: {total} row(s) queued from today's history")
+        return total
+
     # ------------------------------------------------------------------ main
     def on_minute(self, symbol: str, instrument_key: str, one_minute: pd.DataFrame,
                   completed_1m_ts: pd.Timestamp) -> None:
@@ -331,26 +399,4 @@ class PineSignalRunner:
         stock = frame.rename(columns={"timestamp": "ts"})[["ts", "open", "high", "low", "close", "volume"]]
         nifty = self._nifty_5m(today)
 
-        rows: list[dict[str, Any]] = []
-        for script, runner in (("PXS1", run_pxs1), ("MORNING", run_morning_buy)):
-            events = runner(stock, daily, nifty)
-            rows.extend(build_rows(script, symbol, events, today))
-        rows.extend(build_rows("RT", symbol, run_rt(stock, self.rt.get(instrument_key)), today))
-        rows.extend(build_rows("BRAHMOS", symbol, run_brahmos(stock, self.brahmos.get(instrument_key), self._nifty_roc), today))
-
-        fresh = []
-        for row in rows:
-            key = (row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"])
-            if key not in self._written:
-                fresh.append(row)
-        if fresh:
-            for row in fresh:
-                self._written.add((row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"]))
-            try:
-                self._queue.put_nowait(fresh)
-            except queue.Full:
-                print(f"[PINE] write queue full, dropped {len(fresh)} row(s) for {symbol}")
-                for row in fresh:
-                    self._written.discard((row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"]))
-                return
-            print(f"[PINE] {symbol}: queued {len(fresh)} signal(s) at {completed_1m_ts:%H:%M}")
+        self._emit(symbol, instrument_key, stock, daily, nifty, today, f"{completed_1m_ts:%H:%M}")

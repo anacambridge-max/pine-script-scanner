@@ -206,6 +206,12 @@ class ScannerWorker:
                     return
                 time.sleep(1)
 
+    def _pine_backfill(self) -> None:
+        try:
+            self.pine.backfill_today(self.feed.get_histories())
+        except Exception as exc:
+            print(f"[PINE] backfill error: {exc!r}")
+
     def _on_bar(self, instrument_key: str, one_minute: pd.DataFrame) -> None:
         one_minute = one_minute.tail(6000)
         symbol = self.instrument_map.get(instrument_key, instrument_key)
@@ -702,6 +708,9 @@ class ScannerWorker:
         self.feed.seed_history(days=3)
         self.feed.seed_current_session()
         self._heartbeat("HISTORY_READY")
+        # Rebuild today's Pine signals (Brahmos, Rest Then Run, PX, MM) from the seeded history so a late
+        # start, a restart or an after-market launch still fills every panel.
+        threading.Thread(target=self._pine_backfill, name="pine-backfill", daemon=True).start()
 
         # Start D-1 analysis only after the full minute-history seed is ready.
         self._next_day_thread = threading.Thread(
