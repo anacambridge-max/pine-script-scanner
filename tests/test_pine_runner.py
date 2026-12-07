@@ -182,3 +182,37 @@ def test_emit_feeds_the_engines_the_tradingview_series(monkeypatch):
                           "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0})
     runner._emit("X", "K", stock, object(), None, date(2026, 9, 22), "t")
     assert seen["last"].strftime("%H:%M") == "15:10"
+
+
+def test_write_outcomes_stores_what_happened_after_each_signal(monkeypatch):
+    import worker.pine_runner as pr
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    t0 = pd.Timestamp(f"{today} 09:25").tz_localize("Asia/Kolkata")
+    times = [t0 + pd.Timedelta(minutes=5 * i) for i in range(-1, 6)]
+    frame = pd.DataFrame({
+        "timestamp": times, "open": [100, 102.5, 103, 104, 105, 104, 103], "high": [101, 103, 104, 105.5, 106, 105, 104],
+        "low": [99.5, 102, 102.8, 103.5, 104.5, 103.5, 102.5], "close": [100.8, 102.5, 103.5, 105, 105.5, 104.5, 103.2],
+        "volume": [1000.0] * 7, "source_count": [5] * 7,
+    })
+    ev = lambda *a, **k: [{"kind": "TOP_PICK", "side": "BUY", "ts": t0, "entry": 102.5, "stop": 100.5, "t1": 104.5,
+                           "t2": 106.5, "stars": 3, "w": True}]
+    monkeypatch.setattr(pr, "run_pxs1", ev)
+    monkeypatch.setattr(pr, "run_morning_buy", lambda *a, **k: [])
+    monkeypatch.setattr(pr, "run_rt", lambda *a, **k: [])
+    monkeypatch.setattr(pr, "run_brahmos", lambda *a, **k: [])
+
+    class Store(_FakeStore):
+        def update_pine_outcomes(self, rows):
+            self.calls.append(rows)
+
+    store = Store()
+    runner = PineSignalRunner(store, feed_getter=lambda: None, aggregate=lambda df, m: df,
+                              timeframe_closed=lambda t, m: True, access_token="x")
+    runner.symbol_map = {"K1": "INFY"}
+    runner.daily = {"K1": object()}
+    runner._daily_day = today
+    assert runner.write_outcomes({"K1": frame}) == 1
+    row = store.calls[-1][0]
+    assert row["kind"] == "TOP PICK BUY" and row["first_hit"] == "T1" and row["hit_t2"] is False
+    assert row["ret_eod"] == round((103.2 - 102.5) / 102.5 * 100, 3)
+    assert row["mfe_pct"] > 3 and row["outcome_status"] == "OPEN"

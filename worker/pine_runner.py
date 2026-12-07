@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
+from worker.pine_outcomes import compute_outcome
 from worker.tv_data import drop_tv_tail
 import requests
 
@@ -275,15 +276,7 @@ class PineSignalRunner:
     def _emit(self, symbol: str, instrument_key: str, stock: pd.DataFrame, daily: Any, nifty: Any,
               today: date, label: str) -> int:
         """Run every Pine port on this stock's 5m frame and queue today's rows. Returns rows queued."""
-        stock = drop_tv_tail(stock, "ts")  # same candle series as the TradingView chart (ends 15:10)
-        if nifty is not None:
-            nifty = drop_tv_tail(nifty, "ts")
-        rows: list[dict[str, Any]] = []
-        for script, runner in (("PXS1", run_pxs1), ("MORNING", run_morning_buy)):
-            events = runner(stock, daily, nifty)
-            rows.extend(build_rows(script, symbol, events, today))
-        rows.extend(build_rows("RT", symbol, run_rt(stock, self.rt.get(instrument_key)), today))
-        rows.extend(build_rows("BRAHMOS", symbol, run_brahmos(stock, self.brahmos.get(instrument_key), self._nifty_roc), today))
+        rows, _ = self._collect_rows(symbol, instrument_key, stock, daily, nifty, today)
 
         fresh = []
         for row in rows:
@@ -302,6 +295,69 @@ class PineSignalRunner:
                 return 0
             print(f"[PINE] {symbol}: queued {len(fresh)} signal(s) at {label}")
         return len(fresh)
+
+    def _collect_rows(self, symbol: str, instrument_key: str, stock: pd.DataFrame, daily: Any, nifty: Any,
+                      today: date) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+        """Run every Pine port on one stock's 5m frame. Returns today's rows and the TradingView-series frame."""
+        stock = drop_tv_tail(stock, "ts")  # same candle series as the TradingView chart (ends 15:10)
+        if nifty is not None:
+            nifty = drop_tv_tail(nifty, "ts")
+        rows: list[dict[str, Any]] = []
+        for script, runner in (("PXS1", run_pxs1), ("MORNING", run_morning_buy)):
+            events = runner(stock, daily, nifty)
+            rows.extend(build_rows(script, symbol, events, today))
+        rows.extend(build_rows("RT", symbol, run_rt(stock, self.rt.get(instrument_key)), today))
+        rows.extend(build_rows("BRAHMOS", symbol, run_brahmos(stock, self.brahmos.get(instrument_key), self._nifty_roc), today))
+        return rows, stock
+
+    def _five_min(self, one_minute: pd.DataFrame, today: date) -> pd.DataFrame | None:
+        """Completed 5m candles (12-day warm-up window) shaped for the Pine ports, or None if today has none."""
+        frame = self.aggregate(one_minute, 5)
+        if frame.empty:
+            return None
+        frame = frame[frame["source_count"] == 5]  # only completed 5m candles
+        frame = frame[frame["timestamp"].dt.date >= today - timedelta(days=LOOKBACK_CALENDAR_DAYS)]
+        if frame.empty or not (frame["timestamp"].dt.date == today).any():
+            return None
+        return frame.rename(columns={"timestamp": "ts"})[["ts", "open", "high", "low", "close", "volume"]]
+
+    def write_outcomes(self, histories: dict[str, pd.DataFrame]) -> int:
+        """Measure what happened after every signal of today and store it next to the signal.
+
+        Safe to call repeatedly: rows are updated in place (status OPEN until the 15:10 candle exists, then
+        FINAL). Needs the `pine_signals` outcome columns; if they are missing the write fails and is logged.
+        """
+        today = pd.Timestamp.now(tz=IST).date()
+        if self._daily_day != today:
+            return 0
+        rows_out: list[dict[str, Any]] = []
+        for key, one_minute in histories.items():
+            daily = self.daily.get(key)
+            symbol = (self.symbol_map or {}).get(key)
+            if daily is None or symbol is None or one_minute is None or one_minute.empty:
+                continue
+            try:
+                stock = self._five_min(one_minute, today)
+                if stock is None:
+                    continue
+                rows, tv_frame = self._collect_rows(symbol, key, stock, daily, self._nifty, today)
+                day = tv_frame[pd.to_datetime(tv_frame["ts"]).dt.date == today]
+                for row in rows:
+                    outcome = compute_outcome(row["kind"], pd.Timestamp(row["bar_time"]), row["entry"], row["stop_loss"],
+                                              row["target1"], row["target2"], day)
+                    if outcome:
+                        rows_out.append({**row, **outcome})
+            except Exception as exc:
+                print(f"[PINE] outcome failed for {symbol}: {exc!r}")
+        if not rows_out:
+            return 0
+        try:
+            self.store.update_pine_outcomes(rows_out)
+        except Exception as exc:
+            print(f"[PINE] outcome write failed (run supabase/migrations/20261209_pine_outcomes.sql?): {exc!r}")
+            return 0
+        print(f"[PINE] outcomes updated for {len(rows_out)} signal(s)")
+        return len(rows_out)
 
     def backfill_today(self, histories: dict[str, pd.DataFrame], wait_seconds: int = 240) -> int:
         """Replay today's completed 5m candles through every Pine port once.
@@ -328,14 +384,9 @@ class PineSignalRunner:
             if daily is None or symbol is None or one_minute is None or one_minute.empty:
                 continue
             try:
-                frame = self.aggregate(one_minute, 5)
-                if frame.empty:
+                stock = self._five_min(one_minute, today)
+                if stock is None:
                     continue
-                frame = frame[frame["source_count"] == 5]  # only completed 5m candles
-                frame = frame[frame["timestamp"].dt.date >= today - timedelta(days=LOOKBACK_CALENDAR_DAYS)]
-                if frame.empty or not (frame["timestamp"].dt.date == today).any():
-                    continue
-                stock = frame.rename(columns={"timestamp": "ts"})[["ts", "open", "high", "low", "close", "volume"]]
                 total += self._emit(symbol, key, stock, daily, self._nifty, today, "backfill")
             except Exception as exc:
                 print(f"[PINE] backfill failed for {symbol}: {exc!r}")

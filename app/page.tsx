@@ -406,6 +406,12 @@ export default function Home() {
         </div>
         <div className="headerRight"><div className="marketBadge" title={health.last_run_at ? "Worker heartbeat " + timeFmt(health.last_run_at) : "No verified worker heartbeat"}><span className="pulse" style={{background: health.status === "LIVE" ? "#25ce8d" : "#f5b85c", boxShadow: "none"}} /> {health.status === "LIVE" ? "FEED LIVE" : "WORKER " + health.status}</div><div className="refreshText">Auto refresh <b>5s</b></div></div>
       </header>
+      <div className="exportBar">
+        <span>📊 Excel (signals + result + summary)</span>
+        <a href="/api/export?days=1" download>⬇ Aaj</a>
+        <a href="/api/export?days=7" download>⬇ Last 7 din</a>
+        <a href="/api/export?days=all" download>⬇ Sab din</a>
+      </div>
 
       <section className="topTrades" aria-label="Top confirmed trades">
         {[{side: "BUY", item: cardBuy}, {side: "SELL", item: cardSell}].map(({side, item}) => {
@@ -1090,6 +1096,9 @@ export default function Home() {
         .pineRow.brahmosList { background: rgba(251,146,60,.10); box-shadow: inset 3px 0 0 #fb923c; }
         .pineRow.watch { opacity: .92; }
         .watchRows { margin-bottom: 8px; }
+        .exportBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; font-size: 13px; color: #9fb0c7; }
+        .exportBar a { padding: 5px 12px; border-radius: 8px; background: #16a34a; color: #fff; font-weight: 700; text-decoration: none; }
+        .exportBar a:hover { background: #15803d; }
         .tvCols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; align-items: start; }
         @media (max-width: 900px) { .tvCols { grid-template-columns: 1fr; } }
         .tvColHead { display: flex; justify-content: space-between; font-weight: 800; font-size: 13px; letter-spacing: .06em; padding: 6px 10px; border-radius: 8px; margin-bottom: 6px; }

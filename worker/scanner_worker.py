@@ -213,6 +213,29 @@ class ScannerWorker:
         except Exception as exc:
             print(f"[PINE] backfill error: {exc!r}")
 
+    def _pine_outcome_loop(self) -> None:
+        """Keep the measured outcome of every Pine signal fresh: every 10 minutes in the session, once after 15:16,
+        and once at start-up when the market is already closed (so the day's Excel is complete)."""
+        time.sleep(90)  # let the backfill write today's signals first
+        last_run: float | None = None
+        final_done_for: str | None = None
+        while True:
+            try:
+                now = pd.Timestamp.now(tz="Asia/Kolkata")
+                minutes = now.hour * 60 + now.minute
+                today = now.date().isoformat()
+                in_session = 9 * 60 + 20 <= minutes <= 15 * 60 + 40
+                due = last_run is None or time.time() - last_run >= 600
+                if now.weekday() < 5 and in_session and due:
+                    self.pine.write_outcomes(self.feed.get_histories())
+                    last_run = time.time()
+                if now.weekday() < 5 and minutes >= 15 * 60 + 16 and final_done_for != today:
+                    if self.pine.write_outcomes(self.feed.get_histories()) or minutes > 16 * 60:
+                        final_done_for = today
+            except Exception as exc:
+                print(f"[PINE] outcome loop error: {exc!r}")
+            time.sleep(60)
+
     def _on_bar(self, instrument_key: str, one_minute: pd.DataFrame) -> None:
         one_minute = one_minute.tail(6000)
         symbol = self.instrument_map.get(instrument_key, instrument_key)
@@ -713,6 +736,7 @@ class ScannerWorker:
         # Rebuild today's Pine signals (Brahmos, Rest Then Run, PX, MM) from the seeded history so a late
         # start, a restart or an after-market launch still fills every panel.
         threading.Thread(target=self._pine_backfill, name="pine-backfill", daemon=True).start()
+        threading.Thread(target=self._pine_outcome_loop, name="pine-outcomes", daemon=True).start()
 
         # Start D-1 analysis only after the full minute-history seed is ready.
         self._next_day_thread = threading.Thread(
