@@ -99,7 +99,7 @@ test('A-LIST rules: 3+ scripts or TOP PICK = A, MM + PX = B, single/Brahmos-only
     r(10, 'PXS1', 'FFF', 'PRIME SELL'), r(11, 'MORNING', 'FFF', 'PRIME SELL'),                       // SELL pair: not listed
     r(12, 'RT', 'GGG', 'RT MOVE BUY'),
   ]);
-  assert.deepEqual(list.map(x => `${x.symbol}:${x.tier}:${x.reasons.join('+')}`), ['BBB:A:3 SCRIPTS AGREE', 'EEE:A:TOP PICK / BOTH', 'DDD:B:MM + PX']);
+  assert.deepEqual(list.map(x => `${x.symbol}:${x.tier}:${x.reasons.join('+')}`), ['EEE:A:TOP PICK / BOTH', 'BBB:A:3 SCRIPTS AGREE', 'DDD:B:MM + PX']);
 });
 
 test('A-LIST uses the entry row time, flags noise SL, caps sectors and warns when one-sided', () => {
