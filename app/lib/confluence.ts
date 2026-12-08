@@ -178,25 +178,48 @@ export function mergeTvSignals(rows: PineRow[], pt: PtFull[] = []): MergedSignal
 }
 
 export type AListItem = {
-  key: string; symbol: string; side: "BUY" | "SELL"; time: string; scripts: string[]; count: number;
+  key: string; symbol: string; side: "BUY" | "SELL"; time: string; qualifiedAt: string; scripts: string[]; count: number;
   hasPrime: boolean; hasBrahmos: boolean; reasons: string[];
   entry: number | null; stop_loss: number | null; target1: number | null; kinds: string[];
   tier: "A" | "B"; riskPct: number | null; noiseSl: boolean; sector: string | null; sectorFull: boolean;
+  late: boolean; weakSide: boolean;
 };
 
-/** Stops tighter than this are inside normal 5m candle noise (8 Dec: all four such A-LIST stops were hit). */
+/** Stops tighter than this are inside normal 5m candle noise. */
 export const NOISE_SL_PCT = 0.5;
 export const SECTOR_CAP = 2;
-
+/** IST minutes of the day: after LATE_FROM a new A-LIST stock is dimmed, from HIDE_FROM it is not shown at all. */
+export const LATE_FROM = 9 * 60 + 45;
+export const HIDE_FROM = 12 * 60;
 
 const SCRIPT_SHORT: Record<PineRow["script"], string> = { PXS1: "PX", MORNING: "MM", BRAHMOS: "BRAHMOS", RT: "RT" };
 
+function istMinutes(iso: string): number {
+  return Math.floor((((Date.parse(iso) + 330 * 60000) % 86400000) + 86400000) % 86400000 / 60000);
+}
+
+/** Why a group of signals qualifies (empty = does not). Rules come from the 30-session backtest (Oct 26 - Dec 7). */
+function aListReasons(list: PineRow[], side: "BUY" | "SELL"): { reasons: string[]; strong: boolean } {
+  const scripts = new Set(list.map(r => r.script));
+  const kinds = list.map(r => r.kind.toUpperCase());
+  const reasons: string[] = [];
+  const topPick = kinds.some(k => k.includes("TOP PICK") || k.startsWith("BOTH"));
+  if (scripts.size >= 3) reasons.push(`${scripts.size} SCRIPTS AGREE`);
+  if (topPick) reasons.push("TOP PICK / BOTH");
+  const strong = reasons.length > 0;
+  if (!strong && scripts.has("MORNING") && scripts.has("PXS1")) reasons.push("MM + PX");
+  // SELL had no edge in the backtest except PX TOP PICK SELL: other SELLs are only listed when 3+ scripts agree.
+  if (side === "SELL" && !kinds.some(k => k.includes("TOP PICK")) && scripts.size < 3) return { reasons: [], strong: false };
+  return { reasons, strong };
+}
+
 /**
- * Tier A = Brahmos + Morning Movers + PX and nothing else (best on 7-8 Dec: 13 stocks, 69% closed up). Tier B = every other A-LIST stock.
- * A-LIST: the short list to actually look at. One row per stock and side. A stock makes it when
- *  - a PRIME signal and a Brahmos V9 signal both fired for it, or
- *  - exactly three of the Pine scripts (PX, Morning Movers, Brahmos, Rest Then Run) agree on the same side.
- * Based on 7-8 Dec outcomes (two days only, so a starting rule, not a proven one).
+ * A-LIST: the short list to actually look at. One row per stock and side. 30-session backtest (218 F&O stocks):
+ *  - A = 3+ scripts agree, or a PX TOP PICK / Morning BOTH signal (stock-level close +0.4 to +0.7%).
+ *  - B = Morning Movers + PX agree (close +0.46%).
+ *  - a single script, or Brahmos/RT without Morning or PX, never makes the list (no edge on its own).
+ *  - the time the stock qualified decides: after 09:45 it is dimmed (LATE), from 12:00 it is hidden.
+ *  - SELL only with a TOP PICK or 3+ scripts, and dimmed otherwise.
  */
 export function buildAList(rows: PineRow[], sectorOf: (symbol: string) => string | null = () => null): AListItem[] {
   const groups = new Map<string, PineRow[]>();
@@ -209,28 +232,33 @@ export function buildAList(rows: PineRow[], sectorOf: (symbol: string) => string
   }
   const items: AListItem[] = [];
   for (const [key, list] of groups) {
+    const [symbol, side] = key.split("|") as [string, "BUY" | "SELL"];
+    const ordered = [...list].sort((a, b) => Date.parse(a.bar_time) - Date.parse(b.bar_time));
+    // The first moment the group qualifies = when it would have appeared on the dashboard.
+    let qualifiedAt: string | null = null;
+    for (let i = 1; i <= ordered.length; i++) {
+      if (aListReasons(ordered.slice(0, i), side).reasons.length) { qualifiedAt = ordered[i - 1].bar_time; break; }
+    }
+    if (!qualifiedAt || istMinutes(qualifiedAt) >= HIDE_FROM) continue;
+    const { reasons, strong } = aListReasons(list, side);
+    if (!reasons.length) continue;
     const scripts = [...new Set(list.map(r => r.script))];
     const hasPrime = list.some(r => (r.script === "PXS1" || r.script === "MORNING") && r.kind.toUpperCase().startsWith("PRIME"));
     const hasBrahmos = list.some(r => r.script === "BRAHMOS");
-    const reasons: string[] = [];
-    if (hasPrime && hasBrahmos) reasons.push("PRIME + BRAHMOS");
-    if (scripts.length === 3) reasons.push("3 SCRIPTS AGREE");
-    if (!reasons.length) continue;
-    const ordered = [...list].sort((a, b) => Date.parse(a.bar_time) - Date.parse(b.bar_time));
     const entryRow = ordered.find(r => r.entry != null && r.stop_loss != null && r.kind.toUpperCase().startsWith("PRIME"))
-      ?? ordered.find(r => r.entry != null && r.stop_loss != null) ?? ordered[0];
-    const [symbol, side] = key.split("|") as [string, "BUY" | "SELL"];
+      ?? ordered.find(r => r.entry != null && r.stop_loss != null && r.script !== "RT") ?? ordered.find(r => r.entry != null && r.stop_loss != null) ?? ordered[0];
+    const risk = entryRow.entry && entryRow.stop_loss ? Math.abs(entryRow.entry - entryRow.stop_loss) / entryRow.entry * 100 : null;
     items.push({
-      key, symbol, side, time: entryRow.bar_time, scripts: scripts.map(s => SCRIPT_SHORT[s]), count: scripts.length,
+      key, symbol, side, time: entryRow.bar_time, qualifiedAt, scripts: scripts.map(x => SCRIPT_SHORT[x]), count: scripts.length,
       hasPrime, hasBrahmos, reasons, entry: entryRow.entry, stop_loss: entryRow.stop_loss, target1: entryRow.target1,
-      kinds: [...new Set(ordered.map(r => r.kind))],
-      tier: scripts.length === 3 && ["BRAHMOS", "MORNING", "PXS1"].every(x => scripts.includes(x as PineRow["script"])) ? "A" : "B",
-      riskPct: entryRow.entry && entryRow.stop_loss ? Math.abs(entryRow.entry - entryRow.stop_loss) / entryRow.entry * 100 : null,
-      noiseSl: !!(entryRow.entry && entryRow.stop_loss && Math.abs(entryRow.entry - entryRow.stop_loss) / entryRow.entry * 100 < NOISE_SL_PCT),
-      sector: sectorOf(symbol), sectorFull: false,
+      kinds: [...new Set(ordered.map(r => r.kind))], tier: strong ? "A" : "B", riskPct: risk,
+      noiseSl: risk != null && risk < NOISE_SL_PCT, sector: sectorOf(symbol), sectorFull: false,
+      late: istMinutes(qualifiedAt) > LATE_FROM,
+      weakSide: side === "SELL" && !list.some(r => r.kind.toUpperCase().includes("TOP PICK")),
     });
   }
-  const sorted = items.sort((a, b) => (a.tier === b.tier ? 0 : a.tier === "A" ? -1 : 1) || b.reasons.length - a.reasons.length || Date.parse(a.time) - Date.parse(b.time) || a.symbol.localeCompare(b.symbol));
+  const rank = (i: AListItem) => (i.late ? 2 : 0) + (i.weakSide ? 1 : 0);
+  const sorted = items.sort((a, b) => rank(a) - rank(b) || (a.tier === b.tier ? 0 : a.tier === "A" ? -1 : 1) || b.count - a.count || Date.parse(a.qualifiedAt) - Date.parse(b.qualifiedAt) || a.symbol.localeCompare(b.symbol));
   // Max SECTOR_CAP per sector and side: the rest stay visible but are marked "sector full".
   const seen = new Map<string, number>();
   for (const item of sorted) {
