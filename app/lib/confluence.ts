@@ -364,3 +364,70 @@ export function buildCombo(rows: PineRow[], pt: PtFull[] = []): Map<string, Comb
 
 /** Sort key: A+ first, then A, then everything else (stable for the existing ranking). */
 export const comboRank = (info: ComboInfo | undefined) => (info ? (info.grade === "A+" ? 0 : 1) : 2);
+
+// ---- ★ -> PT -> S1 --------------------------------------------------------------------------
+// Brahmos star (BUY) at or before the PT BUY candle, then a PX / Morning S1 (S1, TOP PICK or BOTH) on a later candle.
+// Two entries are shown side by side, each with its own stop / targets:
+//  - PT entry (PT candle close): hindsight view, the S1 is not known yet at that time. 29-session replay: T1 first 95%, avg close +1.71% (n=44).
+//  - S1 entry (S1 candle close): what you can actually act on. Same replay: T1 first 60%, avg close +0.51% (n=44).
+export type PtS1Info = {
+  symbol: string; stars: number; starTime: string;
+  ptTime: string; ptScore: number | null; ptGrade: string | null;
+  ptEntry: number | null; ptStop: number | null; ptT1: number | null; ptT2: number | null;
+  s1Time: string; s1Type: "S1" | "TOP PICK" | "BOTH"; s1Script: "PX" | "MM"; s1Head: string;
+  s1Entry: number | null; s1Stop: number | null; s1T1: number | null; s1T2: number | null;
+  minutesAfter: number;
+};
+
+const s1Type = (row: PineRow): "S1" | "TOP PICK" | "BOTH" | null => {
+  const kind = row.kind.toUpperCase();
+  if (!kind.includes("BUY")) return null;
+  if (row.script === "PXS1") return kind.startsWith("TOP PICK") ? "TOP PICK" : kind.startsWith("S1") ? "S1" : null;
+  if (row.script === "MORNING") return kind.startsWith("BOTH") ? "BOTH" : kind.startsWith("S1") ? "S1" : null;
+  return null;
+};
+
+export function buildPtS1(rows: PineRow[], pt: PtFull[] = []): PtS1Info[] {
+  const ptBy = new Map<string, { t: string; s: PtFull }>();
+  for (const s of pt) {
+    if (s.signal_state !== "CONFIRMED" || s.signal_type !== "BUY") continue;
+    const t = s.metadata?.full_result?.timestamp ?? s.signal_time;
+    if (!t) continue;
+    const key = norm(s.symbol);
+    const prev = ptBy.get(key);
+    if (!prev || Date.parse(t) < Date.parse(prev.t)) ptBy.set(key, { t, s });
+  }
+  const star = new Map<string, PineRow>();
+  const s1 = new Map<string, PineRow[]>();
+  for (const row of rows) {
+    const key = norm(row.symbol);
+    if (row.script === "BRAHMOS") {
+      if (!row.kind.toUpperCase().includes("BUY")) continue;
+      const prev = star.get(key);
+      if (!prev || Date.parse(row.bar_time) < Date.parse(prev.bar_time)) star.set(key, row);
+    } else if (s1Type(row)) {
+      const list = s1.get(key) ?? [];
+      list.push(row);
+      s1.set(key, list);
+    }
+  }
+  const out: PtS1Info[] = [];
+  for (const [symbol, p] of ptBy) {
+    const b = star.get(symbol);
+    if (!b || Date.parse(b.bar_time) > Date.parse(p.t)) continue;
+    const later = (s1.get(symbol) ?? [])
+      .filter(r => Date.parse(r.bar_time) > Date.parse(p.t))
+      .sort((x, y) => Date.parse(x.bar_time) - Date.parse(y.bar_time) || (x.script === "PXS1" ? -1 : 1) - (y.script === "PXS1" ? -1 : 1));
+    const r = later[0];
+    if (!r) continue;
+    out.push({
+      symbol, stars: starCount(b.note), starTime: b.bar_time,
+      ptTime: p.t, ptScore: p.s.score, ptGrade: p.s.grade,
+      ptEntry: p.s.entry, ptStop: p.s.stop_loss, ptT1: p.s.target1, ptT2: p.s.target2,
+      s1Time: r.bar_time, s1Type: s1Type(r)!, s1Script: r.script === "PXS1" ? "PX" : "MM", s1Head: stripHead(r.note),
+      s1Entry: r.entry, s1Stop: r.stop_loss, s1T1: r.target1, s1T2: r.target2,
+      minutesAfter: Math.round((Date.parse(r.bar_time) - Date.parse(p.t)) / 60000),
+    });
+  }
+  return out.sort((a, b) => Date.parse(b.s1Time) - Date.parse(a.s1Time));
+}

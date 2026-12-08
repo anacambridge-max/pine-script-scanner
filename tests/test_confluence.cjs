@@ -192,3 +192,34 @@ test('COMBO: A+ = PT + PX + MM BUY, A = PT + PX by 09:30, late PT is flagged', (
   assert.equal(map.get('EEE').late, true);
   assert.deepEqual([comboRank(map.get('AAA')), comboRank(map.get('BBB')), comboRank(map.get('ZZZ'))], [0, 1, 2]);
 });
+
+test('PT -> S1: needs star at/before PT, then S1 / TOP PICK / BOTH on a later candle; both entries kept', () => {
+  const { buildPtS1 } = load('app/lib/confluence.ts');
+  const r = (id, script, symbol, kind, time, entry = 100, note = null) =>
+    ({ id, script, symbol, kind, bar_time: time, price: entry, entry, stop_loss: entry - 1, target1: entry + 1, target2: entry + 2, note });
+  const pt = (symbol, time, entry = 50, type = 'BUY', state = 'CONFIRMED') =>
+    ({ symbol, signal_type: type, signal_state: state, score: 84, grade: 'PRIME A', signal_time: time, entry, stop_loss: entry - 1, target1: entry + 1, target2: entry + 2 });
+  const rows = [
+    r(1, 'BRAHMOS', 'AAA', 'BRAHMOS BUY', '2026-12-08T03:45:00Z', 100, '★★ | level'), r(2, 'PXS1', 'AAA', 'S1 BUY', '2026-12-08T03:55:00Z', 110, '3* W | x'),
+    r(3, 'BRAHMOS', 'BBB', 'BRAHMOS BUY', '2026-12-08T03:45:00Z'), r(4, 'PXS1', 'BBB', 'PRIME BUY', '2026-12-08T03:55:00Z'),           // PRIME is not S1
+    r(5, 'PXS1', 'CCC', 'S1 BUY', '2026-12-08T03:55:00Z'),                                                                        // no star
+    r(6, 'BRAHMOS', 'DDD', 'BRAHMOS BUY', '2026-12-08T04:00:00Z'), r(7, 'MORNING', 'DDD', 'BOTH BUY', '2026-12-08T04:05:00Z'),    // star AFTER PT
+    r(8, 'BRAHMOS', 'EEE', 'BRAHMOS BUY', '2026-12-08T03:45:00Z'), r(9, 'PXS1', 'EEE', 'TOP PICK BUY', '2026-12-08T03:45:00Z'),    // S1 not after PT
+    r(10, 'BRAHMOS', 'FFF', 'BRAHMOS BUY', '2026-12-08T03:45:00Z'), r(11, 'PXS1', 'FFF', 'S1 SELL', '2026-12-08T03:55:00Z'),        // SELL ignored
+    r(12, 'BRAHMOS', 'GGG', 'BRAHMOS BUY', '2026-12-08T03:45:00Z'), r(13, 'MORNING', 'GGG', 'S1 BUY', '2026-12-08T04:05:00Z', 120), r(14, 'PXS1', 'GGG', 'TOP PICK BUY', '2026-12-08T04:10:00Z'),
+  ];
+  const list = buildPtS1(rows, [
+    pt('AAA', '2026-12-08T03:45:00Z', 50), pt('BBB', '2026-12-08T03:45:00Z'), pt('CCC', '2026-12-08T03:45:00Z'),
+    pt('DDD', '2026-12-08T03:55:00Z'), pt('EEE', '2026-12-08T03:45:00Z'), pt('FFF', '2026-12-08T03:45:00Z'),
+    pt('GGG', '2026-12-08T03:45:00Z'), pt('HHH', '2026-12-08T03:45:00Z', 50, 'BUY', 'WATCH'),
+  ]);
+  assert.deepEqual(list.map(x => x.symbol), ['GGG', 'AAA']);          // newest S1 first
+  const a = list.find(x => x.symbol === 'AAA');
+  assert.equal(a.stars, 2);
+  assert.equal(a.s1Type, 'S1'); assert.equal(a.s1Script, 'PX'); assert.equal(a.s1Head, '3* W');
+  assert.equal(a.ptEntry, 50); assert.equal(a.s1Entry, 110);          // two different entries
+  assert.equal(a.ptStop, 49); assert.equal(a.s1Stop, 109);
+  assert.equal(a.minutesAfter, 10);
+  const g = list.find(x => x.symbol === 'GGG');
+  assert.equal(g.s1Script, 'MM'); assert.equal(g.s1Entry, 120);        // earliest S1 after PT wins
+});
