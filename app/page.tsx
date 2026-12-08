@@ -46,6 +46,9 @@ type Signal = {
 };
 
 // Profit/loss of a signal against its entry. SELL gains when the price falls.
+/** false = classic PT scanner view (TOP BUY/SELL + Confirmed Signals). true = also show A-LIST, Brahmos, PRIME and RT panels. */
+const SHOW_PINE_PANELS = false;
+
 const pnlPct = (side: string, entry: number | null | undefined, ltp: number | null | undefined) => {
   if (entry == null || ltp == null || !entry) return null;
   const move = (ltp - entry) / entry * 100;
@@ -480,6 +483,7 @@ export default function Home() {
         })}
       </section>
 
+      {SHOW_PINE_PANELS && (<>
       {(() => {
         const aList = buildAList(pineSignals, symbol => contextBySymbol.get(symbol)?.sector_context?.sector ?? null);
         const aWarn = aListWarning(aList);
@@ -623,6 +627,7 @@ export default function Home() {
         )}
       </section>
       </>}
+      </>)}
 
       <section className="cards">
         <div className="card"><div className="cardTop"><span>CONFIRMED TODAY</span><span className="miniIcon">◷</span></div><strong>{signals.length}</strong><small>5-minute signals</small></div>
