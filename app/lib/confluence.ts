@@ -181,7 +181,13 @@ export type AListItem = {
   key: string; symbol: string; side: "BUY" | "SELL"; time: string; scripts: string[]; count: number;
   hasPrime: boolean; hasBrahmos: boolean; reasons: string[];
   entry: number | null; stop_loss: number | null; target1: number | null; kinds: string[];
+  riskPct: number | null; noiseSl: boolean; sector: string | null; sectorFull: boolean;
 };
+
+/** Stops tighter than this are inside normal 5m candle noise (8 Dec: all four such A-LIST stops were hit). */
+export const NOISE_SL_PCT = 0.5;
+export const SECTOR_CAP = 2;
+
 
 const SCRIPT_SHORT: Record<PineRow["script"], string> = { PXS1: "PX", MORNING: "MM", BRAHMOS: "BRAHMOS", RT: "RT" };
 
@@ -191,7 +197,7 @@ const SCRIPT_SHORT: Record<PineRow["script"], string> = { PXS1: "PX", MORNING: "
  *  - exactly three of the Pine scripts (PX, Morning Movers, Brahmos, Rest Then Run) agree on the same side.
  * Based on 7-8 Dec outcomes (two days only, so a starting rule, not a proven one).
  */
-export function buildAList(rows: PineRow[]): AListItem[] {
+export function buildAList(rows: PineRow[], sectorOf: (symbol: string) => string | null = () => null): AListItem[] {
   const groups = new Map<string, PineRow[]>();
   for (const row of rows) {
     const kind = (row.kind || "").toUpperCase();
@@ -214,10 +220,51 @@ export function buildAList(rows: PineRow[]): AListItem[] {
       ?? ordered.find(r => r.entry != null && r.stop_loss != null) ?? ordered[0];
     const [symbol, side] = key.split("|") as [string, "BUY" | "SELL"];
     items.push({
-      key, symbol, side, time: ordered[0].bar_time, scripts: scripts.map(s => SCRIPT_SHORT[s]), count: scripts.length,
+      key, symbol, side, time: entryRow.bar_time, scripts: scripts.map(s => SCRIPT_SHORT[s]), count: scripts.length,
       hasPrime, hasBrahmos, reasons, entry: entryRow.entry, stop_loss: entryRow.stop_loss, target1: entryRow.target1,
       kinds: [...new Set(ordered.map(r => r.kind))],
+      riskPct: entryRow.entry && entryRow.stop_loss ? Math.abs(entryRow.entry - entryRow.stop_loss) / entryRow.entry * 100 : null,
+      noiseSl: !!(entryRow.entry && entryRow.stop_loss && Math.abs(entryRow.entry - entryRow.stop_loss) / entryRow.entry * 100 < NOISE_SL_PCT),
+      sector: sectorOf(symbol), sectorFull: false,
     });
   }
-  return items.sort((a, b) => b.reasons.length - a.reasons.length || Date.parse(a.time) - Date.parse(b.time) || a.symbol.localeCompare(b.symbol));
+  const sorted = items.sort((a, b) => b.reasons.length - a.reasons.length || Date.parse(a.time) - Date.parse(b.time) || a.symbol.localeCompare(b.symbol));
+  // Max SECTOR_CAP per sector and side: the rest stay visible but are marked "sector full".
+  const seen = new Map<string, number>();
+  for (const item of sorted) {
+    if (!item.sector) continue;
+    const k = `${item.sector}|${item.side}`;
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    item.sectorFull = n > SECTOR_CAP;
+  }
+  return sorted;
+}
+
+/** Warning text when the A-LIST is (almost) one-sided: one wrong market direction then hits every trade. */
+export function aListWarning(items: AListItem[]): string | null {
+  const buys = items.filter(i => i.side === "BUY").length;
+  const sells = items.length - buys;
+  if (items.length < 6) return null;
+  if (buys / items.length >= 0.9) return `Sab BUY hain (${buys} BUY / ${sells} SELL) · ek hi taraf ka bet, Nifty direction check karo, kam stocks lo`;
+  if (sells / items.length >= 0.9) return `Sab SELL hain (${sells} SELL / ${buys} BUY) · ek hi taraf ka bet, Nifty direction check karo, kam stocks lo`;
+  return null;
+}
+
+export type RtItem = { row: PineRow; repeats: number; cluster: boolean };
+
+/** Rest-Then-Run: one line per stock and side (first signal), repeats counted; 5+ stocks in one candle = market-wide move. */
+export function dedupeRt<T extends PineRow>(rows: T[]): { row: T; repeats: number; cluster: boolean }[] {
+  const ordered = [...rows].sort((a, b) => Date.parse(b.bar_time) - Date.parse(a.bar_time));
+  const first = new Map<string, { row: T; repeats: number }>();
+  for (const row of [...ordered].reverse()) {
+    const key = `${row.symbol}|${row.kind.toUpperCase().endsWith("SELL") ? "SELL" : "BUY"}`;
+    const hit = first.get(key);
+    if (hit) hit.repeats += 1; else first.set(key, { row, repeats: 0 });
+  }
+  const perBar = new Map<string, number>();
+  for (const { row } of first.values()) perBar.set(row.bar_time, (perBar.get(row.bar_time) ?? 0) + 1);
+  return [...first.values()]
+    .map(v => ({ ...v, cluster: (perBar.get(v.row.bar_time) ?? 0) >= 5 }))
+    .sort((a, b) => Date.parse(b.row.bar_time) - Date.parse(a.row.bar_time));
 }
