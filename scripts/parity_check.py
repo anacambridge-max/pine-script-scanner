@@ -88,6 +88,11 @@ def main() -> None:
         if f is not None:
             lines.append(f"  daily context: PDH {fmt(f.pdh)} PDL {fmt(f.pdl)} PDC {fmt(f.pdc)} ATR {fmt(f.d_atr)} NR4 {f.nr4} NR7 {f.nr7} 52W high {fmt(f.h52)}")
         d5 = drop_tv_tail(s5[(s5["ts"].dt.date >= lo) & (s5["ts"].dt.date <= day)], "ts")
+        prev_day = prior["timestamp"].dt.date.max()
+        pd5 = d5[d5["ts"].dt.date == prev_day]
+        if len(pd5):
+            lines.append(f"  PREVIOUS DAY {prev_day}: Upstox daily H {fmt(float(prior.iloc[-1]['high']))} L {fmt(float(prior.iloc[-1]['low']))} C {fmt(float(prior.iloc[-1]['close']))}"
+                         f"  |  from 5m candles up to 15:10 (like the TradingView chart) H {fmt(float(pd5['high'].max()))} L {fmt(float(pd5['low'].min()))} C {fmt(float(pd5['close'].iloc[-1]))}")
         today = d5[d5["ts"].dt.date == day]
         lines.append("  day candles: " + ", ".join(f"{t:%H:%M}" for t in today["ts"].head(4)) + " ...")
 
