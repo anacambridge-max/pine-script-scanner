@@ -7,7 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
-import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, PineRow } from "./lib/confluence";
+import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, SECTOR_CAP, PineRow } from "./lib/confluence";
 
 type HotStock = {
   id: string; trade_date: string; symbol: string; company_name: string | null;
@@ -395,7 +395,8 @@ export default function Home() {
   }) as unknown as typeof selectorRows[number] : undefined);
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
     .sort((a, b) => (a.tier === "A" ? 0 : 1) - (b.tier === "A" ? 0 : 1) || Date.parse(b.brahmos!.bar_time) - Date.parse(a.brahmos!.bar_time));
-  const rtRows = pineSignals.filter(row => row.script === "RT" && row.kind.toUpperCase().includes("MOVE"));
+  const rtItems = dedupeRt(pineSignals.filter(row => row.script === "RT" && row.kind.toUpperCase().includes("MOVE")));
+  const rtRows = rtItems.map(item => item.row);
   // Brahmos V9 list = stocks with a Brahmos setup (watch) or a Brahmos signal today. ANY signal on one of them is flagged.
   const bv9 = (symbol: string) => onBrahmosList(confOf(symbol));
   const bv9Badge = (symbol: string) => {
@@ -478,20 +479,24 @@ export default function Home() {
       </section>
 
       {(() => {
-        const aList = buildAList(pineSignals);
+        const aList = buildAList(pineSignals, symbol => contextBySymbol.get(symbol)?.sector_context?.sector ?? null);
+        const aWarn = aListWarning(aList);
         return (
           <section className="pinePanel aListPanel" aria-label="A-LIST">
             <div className="pinePanelHead"><strong>A-LIST · pehle yahan dekho</strong><span>{aList.length} stocks</span></div>
             <small className="pinePanelHint">PRIME + BRAHMOS dono aaye, ya exactly 3 scripts agree · 7-8 Dec ke data par based (sirf 2 din, pakka rule nahi) · T1 par book karo, din bhar hold mat karo · SELL/girte din mein sambhal ke</small>
+            {aWarn && <div className="aListWarn">⚠ {aWarn}</div>}
             {aList.length === 0 && <div className="tvEmpty">Abhi koi stock A-LIST ke rule par nahi aaya.</div>}
             <div className="aListGrid">
               {aList.map(item => (
-                <div key={item.key} className={`tvCard ${item.side === "BUY" ? "buy" : "sell"}${bv9(item.symbol) ? " bv9" : ""}`}>
+                <div key={item.key} className={`tvCard ${item.side === "BUY" ? "buy" : "sell"}${bv9(item.symbol) ? " bv9" : ""}${item.sectorFull ? " sectorFull" : ""}`}>
                   <div className="tvTop">
                     <span className="tvTime">{clock(item.time)}</span>
                     <strong className="tvSym">{item.symbol}</strong>
                     <span className={`tvChip ${item.side === "BUY" ? "buy" : "sell"}`}>{item.side}</span>
                     {bv9Badge(item.symbol)}
+                    {item.sectorFull && <span className="aListTag" title={`${item.sector}: pehle ${SECTOR_CAP} stocks le chuke ho`}>SECTOR FULL</span>}
+                    {item.noiseSl && <span className="aListTag noise" title="SL 0.5% se chhota: 5m candle ke noise me hit ho sakta hai">NOISE SL</span>}
                     <span className="tvLtp">{ltpTag(item.symbol, item.side, item.entry)}</span>
                   </div>
                   <div className="tvMid">
@@ -586,10 +591,10 @@ export default function Home() {
           <div className="selectorEmpty">No watch MOVE yet today.</div>
         ) : (
           <div className="pineRows">
-            {rtRows.map(row => (
+            {rtItems.map(({ row, repeats, cluster }) => (
               <div key={row.id} className={`pineRow rt-move${isAligned(row.symbol) ? " aligned" : ""}${bv9(row.symbol) ? " brahmosList" : ""}`}>
                 <span className="pineTime">{clock(row.bar_time)}</span>
-                <strong>{row.symbol}{bv9Badge(row.symbol)}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}</strong>
+                <strong>{row.symbol}{bv9Badge(row.symbol)}{isAligned(row.symbol) && <span className="alignedBadge">ALIGNED</span>}{repeats > 0 && <span className="rtRepeat">+{repeats} repeat</span>}{cluster && <span className="rtCluster" title="Is candle par 5+ stocks ek saath: market-wide move">MARKET MOVE</span>}</strong>
                 <span className="pineKind" title={row.note ?? ""}>{row.note ?? "RT MOVE"}</span>
                 <span>Entry <b>{row.entry == null ? "—" : fmt(row.entry)}</b></span>
                 <span>SL <b>{row.stop_loss == null ? "—" : fmt(row.stop_loss)}</b></span>
@@ -1172,6 +1177,12 @@ export default function Home() {
         .exportBar a:hover { background: #15803d; }
         .aListGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 8px; margin-top: 10px; }
         .aListGrid .tvCard { margin-bottom: 0; }
+        .aListWarn { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: rgba(250,204,21,.12); border: 1px solid rgba(250,204,21,.45); color: #facc15; font-size: 13px; font-weight: 700; }
+        .tvCard.sectorFull { opacity: .55; }
+        .aListTag { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(148,163,184,.2); color: #cbd5e1; letter-spacing: .04em; }
+        .aListTag.noise { background: rgba(248,113,113,.18); color: #fca5a5; }
+        .rtRepeat { font-size: 11px; color: #9fb0c7; margin-left: 6px; }
+        .rtCluster { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; margin-left: 6px; background: rgba(250,204,21,.16); color: #facc15; }
         .aListWhy { font-size: 12px; font-weight: 700; color: #facc15; }
         .aListWhy em { font-style: normal; font-weight: 500; color: #9fb0c7; }
         .tvCols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; align-items: start; }

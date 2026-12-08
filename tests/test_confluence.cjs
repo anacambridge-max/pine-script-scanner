@@ -102,3 +102,41 @@ test('A-LIST keeps PRIME+Brahmos stocks and exactly-3-script stocks, one row per
   assert.deepEqual(list.map(x => `${x.symbol}:${x.reasons.join('+')}`), ['AAA:PRIME + BRAHMOS', 'BBB:3 SCRIPTS AGREE', 'EEE:PRIME + BRAHMOS']);
   assert.equal(list[0].entry, 100);
 });
+
+test('A-LIST uses the entry row time, flags noise SL, caps sectors and warns when one-sided', () => {
+  const { buildAList, aListWarning } = load('app/lib/confluence.ts');
+  const r = (id, script, symbol, kind, time, extra = {}) =>
+    ({ id, script, symbol, kind, bar_time: time, price: 100, entry: 100, stop_loss: 99, target1: 102, target2: null, note: null, ...extra });
+  const sectors = { M1: 'BANK', M2: 'BANK', M3: 'BANK', T1: 'IT' };
+  const rows = [];
+  let id = 1;
+  for (const s of ['M1', 'M2', 'M3', 'T1']) {
+    rows.push(r(id++, 'BRAHMOS', s, 'BRAHMOS BUY', '2026-12-08T03:45:00Z'));
+    rows.push(r(id++, 'PXS1', s, 'PRIME BUY', '2026-12-08T04:15:00Z', s === 'M1' ? { entry: 945.45, stop_loss: 942.45 } : {}));
+  }
+  const list = buildAList(rows, sym => sectors[sym] ?? null);
+  const m1 = list.find(x => x.symbol === 'M1');
+  assert.equal(m1.time, '2026-12-08T04:15:00Z');           // PRIME row time, not the earlier Brahmos time
+  assert.equal(m1.noiseSl, true);                           // 0.32% stop
+  assert.equal(list.find(x => x.symbol === 'T1').noiseSl, false);
+  assert.deepEqual(list.filter(x => x.sectorFull).map(x => x.symbol), ['M3']);
+  assert.equal(aListWarning(list), null);                   // only 4 items
+  const six = Array.from({ length: 6 }, (_, i) => ({ side: 'BUY', i }));
+  assert.match(aListWarning(six), /Sab BUY/);
+  assert.equal(aListWarning([...six.slice(0, 3), { side: 'SELL' }, { side: 'SELL' }, { side: 'BUY' }]), null);
+});
+
+test('RT dedupe: one line per stock with repeat count, 5+ stocks in a candle = market move', () => {
+  const { dedupeRt } = load('app/lib/confluence.ts');
+  const r = (id, symbol, time) => ({ id, script: 'RT', symbol, kind: 'RT MOVE BUY', bar_time: time });
+  const rows = [r(1, 'ITC', '2026-12-08T05:35:00Z'), r(2, 'ITC', '2026-12-08T05:40:00Z'), r(3, 'DLF', '2026-12-08T05:35:00Z'),
+    r(4, 'LUPIN', '2026-12-08T05:35:00Z'), r(5, 'SIEMENS', '2026-12-08T05:35:00Z'), r(6, 'AMBER', '2026-12-08T05:35:00Z'), r(7, 'NHPC', '2026-12-08T07:10:00Z')];
+  const out = dedupeRt(rows);
+  assert.equal(out.length, 6);
+  const itc = out.find(x => x.row.symbol === 'ITC');
+  assert.equal(itc.repeats, 1);
+  assert.equal(itc.row.id, 1);                              // first signal kept
+  assert.equal(itc.cluster, true);
+  assert.equal(out.find(x => x.row.symbol === 'NHPC').cluster, false);
+  assert.equal(out[0].row.symbol, 'NHPC');                  // newest first
+});
