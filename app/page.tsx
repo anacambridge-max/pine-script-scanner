@@ -117,6 +117,8 @@ export default function Home() {
     {value: "NARROW", label: "Narrow PD range"}, {value: "ALL", label: "All confirmed signals"},
   ];
   const [search, setSearch] = useState("");
+  const [aListAll, setAListAll] = useState(false);
+  const [rawOpen, setRawOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [hotError, setHotError] = useState("");
@@ -481,14 +483,22 @@ export default function Home() {
       {(() => {
         const aList = buildAList(pineSignals, symbol => contextBySymbol.get(symbol)?.sector_context?.sector ?? null);
         const aWarn = aListWarning(aList);
+        const A_TOP_N = 10;
+        const shownAList = aListAll ? aList : aList.slice(0, A_TOP_N);
+        const pnls = aList.map(i => pnlPct(i.side, i.entry, livePrices[i.symbol]?.ltp ?? null)).filter((x): x is number => x != null);
+        const pnlAvg = pnls.length ? pnls.reduce((a, b) => a + b, 0) / pnls.length : null;
+        const pnlUp = pnls.filter(x => x > 0).length;
+        const adverse = pnlAvg != null && pnls.length >= 8 && pnlAvg < -0.3;
         return (
           <section className="pinePanel aListPanel" aria-label="A-LIST">
             <div className="pinePanelHead"><strong>A-LIST · pehle yahan dekho</strong><span>A {aList.filter(i => i.tier === "A").length} · B {aList.filter(i => i.tier === "B").length}</span></div>
             <small className="pinePanelHint">A = 3+ scripts agree ya TOP PICK/BOTH · B = MM + PX saath · 09:45 ke baad LATE (dim), 12:00 ke baad hide · SELL kamzor · T1 par book karo, din bhar hold mat karo</small>
+            {pnlAvg != null && <small className="pinePanelHint">Abhi entry ke hisaab se: {pnlUp}/{pnls.length} upar · avg {pnlAvg >= 0 ? "+" : ""}{fmt(pnlAvg)}%</small>}
+            {adverse && <div className="aListWarn">⚠ A-LIST ka avg entry se neeche hai ({fmt(pnlAvg!)}%): aaj market ulta chal raha hai, nayi entry mat lo ya size chhota rakho</div>}
             {aWarn && <div className="aListWarn">⚠ {aWarn}</div>}
             {aList.length === 0 && <div className="tvEmpty">Abhi koi stock A-LIST ke rule par nahi aaya.</div>}
             <div className="aListGrid">
-              {aList.map(item => (
+              {shownAList.map(item => (
                 <div key={item.key} className={`tvCard ${item.side === "BUY" ? "buy" : "sell"}${bv9(item.symbol) ? " bv9" : ""}${item.sectorFull ? " sectorFull" : ""}${item.tier === "B" ? " tierB" : ""}${item.late || item.weakSide ? " dimmed" : ""}`}>
                   <div className="tvTop">
                     <span className="tvTime">{clock(item.time)}</span>
@@ -513,10 +523,13 @@ export default function Home() {
                 </div>
               ))}
             </div>
+            {aList.length > A_TOP_N && <button type="button" className="rawToggle" onClick={() => setAListAll(v => !v)}>{aListAll ? `Sirf top ${A_TOP_N} dikhao` : `Baaki ${aList.length - A_TOP_N} bhi dikhao (kam priority)`}</button>}
           </section>
         );
       })()}
 
+      <button type="button" className="rawToggle" onClick={() => setRawOpen(v => !v)}>{rawOpen ? "Kachcha signals chhupao (Brahmos / PRIME / RT)" : "Kachcha signals dikhao (Brahmos / PRIME / RT list)"}</button>
+      {rawOpen && <>
       <section className={`pinePanel brahmosPanel`} aria-label="Brahmos V9">
         <div className="pinePanelHead"><strong>BRAHMOS V9 · 5m (till 09:45)</strong><span>{brahmosRows.length} signals</span></div>
         <small className="pinePanelHint">Any signal on a stock from this list is highlighted as BRAHMOS V9 · verify against TradingView before entry</small>
@@ -609,6 +622,7 @@ export default function Home() {
           </div>
         )}
       </section>
+      </>}
 
       <section className="cards">
         <div className="card"><div className="cardTop"><span>CONFIRMED TODAY</span><span className="miniIcon">◷</span></div><strong>{signals.length}</strong><small>5-minute signals</small></div>
@@ -1184,6 +1198,7 @@ export default function Home() {
         .tvCard.sectorFull { opacity: .55; }
         .tvCard.tierB { opacity: .82; }
         .tvCard.dimmed { opacity: .5; }
+        .rawToggle { margin: 10px 0; padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(148,163,184,.35); background: rgba(148,163,184,.12); color: #e2e8f0; font-weight: 700; cursor: pointer; }
         .aListTier { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; }
         .aListTier.A { background: #facc15; color: #1a1a1a; }
         .aListTier.B { background: rgba(148,163,184,.25); color: #cbd5e1; }

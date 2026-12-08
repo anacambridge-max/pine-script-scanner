@@ -182,7 +182,7 @@ export type AListItem = {
   hasPrime: boolean; hasBrahmos: boolean; reasons: string[];
   entry: number | null; stop_loss: number | null; target1: number | null; kinds: string[];
   tier: "A" | "B"; riskPct: number | null; noiseSl: boolean; sector: string | null; sectorFull: boolean;
-  late: boolean; weakSide: boolean;
+  late: boolean; weakSide: boolean; topPick: boolean;
 };
 
 /** Stops tighter than this are inside normal 5m candle noise. */
@@ -255,10 +255,13 @@ export function buildAList(rows: PineRow[], sectorOf: (symbol: string) => string
       noiseSl: risk != null && risk < NOISE_SL_PCT, sector: sectorOf(symbol), sectorFull: false,
       late: istMinutes(qualifiedAt) > LATE_FROM,
       weakSide: side === "SELL" && !list.some(r => r.kind.toUpperCase().includes("TOP PICK")),
+      topPick: list.some(r => r.kind.toUpperCase().includes("TOP PICK") || r.kind.toUpperCase().startsWith("BOTH")),
     });
   }
   const rank = (i: AListItem) => (i.late ? 2 : 0) + (i.weakSide ? 1 : 0);
-  const sorted = items.sort((a, b) => rank(a) - rank(b) || (a.tier === b.tier ? 0 : a.tier === "A" ? -1 : 1) || b.count - a.count || Date.parse(a.qualifiedAt) - Date.parse(b.qualifiedAt) || a.symbol.localeCompare(b.symbol));
+  // Best first (backtest): TOP PICK / BOTH, then exactly 3 scripts (+0.65%), then 4 scripts (+0.41%), then MM + PX.
+  const prio = (i: AListItem) => (i.topPick ? 0 : i.count === 3 ? 1 : i.count >= 4 ? 2 : 3);
+  const sorted = items.sort((a, b) => rank(a) - rank(b) || prio(a) - prio(b) || Date.parse(a.qualifiedAt) - Date.parse(b.qualifiedAt) || a.symbol.localeCompare(b.symbol));
   // Max SECTOR_CAP per sector and side: the rest stay visible but are marked "sector full".
   const seen = new Map<string, number>();
   for (const item of sorted) {
