@@ -163,3 +163,32 @@ test('A-LIST tiers: 3+ scripts = A and listed before MM + PX B', () => {
   ]);
   assert.deepEqual(list.map(x => `${x.symbol}:${x.tier}`), ['AAA:A', 'BBB:B']);
 });
+
+test('COMBO: A+ = PT + PX + MM BUY, A = PT + PX by 09:30, late PT is flagged', () => {
+  const { buildCombo, comboRank } = load('app/lib/confluence.ts');
+  const r = (id, script, symbol, kind, time) =>
+    ({ id, script, symbol, kind, bar_time: time, price: 100, entry: 100, stop_loss: 99, target1: 102, target2: null, note: null });
+  const pt = (symbol, time, type = 'BUY', state = 'CONFIRMED') =>
+    ({ symbol, signal_type: type, signal_state: state, score: 85, grade: 'PRIME A', signal_time: time, entry: 100, stop_loss: 99, target1: 102, target2: null });
+  const rows = [
+    r(1, 'PXS1', 'AAA', 'S1 BUY', '2026-12-08T03:50:00Z'), r(2, 'MORNING', 'AAA', 'BOTH BUY', '2026-12-08T03:55:00Z'),   // A+ 09:25
+    r(3, 'PXS1', 'BBB', 'PRIME BUY', '2026-12-08T03:50:00Z'),                                                          // A (PT+PX 09:20)
+    r(4, 'PXS1', 'CCC', 'PRIME BUY', '2026-12-08T04:20:00Z'),                                                          // PT+PX only at 09:50: no grade
+    r(5, 'PXS1', 'DDD', 'PRIME SELL', '2026-12-08T03:50:00Z'),                                                         // SELL never counts
+    r(6, 'PXS1', 'EEE', 'PRIME BUY', '2026-12-08T04:20:00Z'), r(7, 'MORNING', 'EEE', 'PRIME BUY', '2026-12-08T04:20:00Z'), // A+ but PT late
+  ];
+  const map = buildCombo(rows, [
+    pt('AAA', '2026-12-08T03:45:00Z'), pt('BBB', '2026-12-08T03:45:00Z'), pt('CCC', '2026-12-08T03:45:00Z'),
+    pt('DDD', '2026-12-08T03:45:00Z'), pt('EEE', '2026-12-08T04:15:00Z'), pt('FFF', '2026-12-08T03:45:00Z', 'BUY', 'WATCH'),
+  ]);
+  assert.equal(map.get('AAA').grade, 'A+');
+  assert.equal(map.get('AAA').completedAt, '2026-12-08T03:55:00Z');
+  assert.equal(map.get('AAA').late, false);
+  assert.equal(map.get('BBB').grade, 'A');
+  assert.equal(map.has('CCC'), false);
+  assert.equal(map.has('DDD'), false);
+  assert.equal(map.has('FFF'), false);
+  assert.equal(map.get('EEE').grade, 'A+');
+  assert.equal(map.get('EEE').late, true);
+  assert.deepEqual([comboRank(map.get('AAA')), comboRank(map.get('BBB')), comboRank(map.get('ZZZ'))], [0, 1, 2]);
+});
