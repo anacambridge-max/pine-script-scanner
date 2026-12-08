@@ -20,7 +20,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-from backtest_pine import NIFTY_KEY, fetch_5m, fetch_daily  # noqa: E402
+import requests  # noqa: E402
+from backtest_pine import NIFTY_KEY, _frame, _get, fetch_5m, fetch_daily  # noqa: E402
 from engine.brahmos_v9 import daily_watch_state, index_roc20, run_brahmos  # noqa: E402
 from engine.morning_prime_s1 import run_morning_buy  # noqa: E402
 from engine.pine_common import IST, DailyContext  # noqa: E402
@@ -93,6 +94,18 @@ def main() -> None:
         if len(pd5):
             lines.append(f"  PREVIOUS DAY {prev_day}: Upstox daily H {fmt(float(prior.iloc[-1]['high']))} L {fmt(float(prior.iloc[-1]['low']))} C {fmt(float(prior.iloc[-1]['close']))}"
                          f"  |  from 5m candles up to 15:10 (like the TradingView chart) H {fmt(float(pd5['high'].max()))} L {fmt(float(pd5['low'].min()))} C {fmt(float(pd5['close'].iloc[-1]))}")
+        day_row = daily[daily["timestamp"].dt.date == day]
+        if len(day_row):
+            r0 = day_row.iloc[0]
+            lines.append(f"  UPSTOX DAILY candle of {day}: O {fmt(float(r0['open']))} H {fmt(float(r0['high']))} L {fmt(float(r0['low']))} C {fmt(float(r0['close']))}")
+        enc = requests.utils.quote(key, safe="")
+        m1 = _frame(_get(f"https://api.upstox.com/v3/historical-candle/{enc}/minutes/1/{day}/{day}", token), "ts")
+        if len(m1):
+            lines.append("  UPSTOX 1-MINUTE candles 09:15-09:24: " + " | ".join(
+                f"{t.ts:%H:%M} O{t.open:.2f} H{t.high:.2f} L{t.low:.2f} C{t.close:.2f} V{t.volume:.0f}"
+                for t in m1[(m1['ts'].dt.hour * 60 + m1['ts'].dt.minute >= 555) & (m1['ts'].dt.hour * 60 + m1['ts'].dt.minute <= 564)].itertuples()))
+        else:
+            lines.append("  UPSTOX 1-minute candles: none returned")
         today = d5[d5["ts"].dt.date == day]
         lines.append("  day candles: " + ", ".join(f"{t:%H:%M}" for t in today["ts"].head(4)) + " ...")
 
