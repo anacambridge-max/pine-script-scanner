@@ -7,7 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
-import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, buildCombo, comboRank, SECTOR_CAP, PineRow, PtFull } from "./lib/confluence";
+import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, buildCombo, comboRank, buildPtS1, SECTOR_CAP, PineRow, PtFull } from "./lib/confluence";
 
 type HotStock = {
   id: string; trade_date: string; symbol: string; company_name: string | null;
@@ -48,6 +48,9 @@ type Signal = {
 // Profit/loss of a signal against its entry. SELL gains when the price falls.
 /** false = classic PT scanner view (TOP BUY/SELL + Confirmed Signals). true = also show A-LIST, Brahmos, PRIME and RT panels. */
 const SHOW_PINE_PANELS = false;
+
+// Candle CLOSE time (IST) for a candle start timestamp: entries are taken at the close of a 5-minute candle.
+const hmClose = (iso: string | null) => (iso ? new Date(Date.parse(iso) + 5 * 60000).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false}) : "—");
 
 const pnlPct = (side: string, entry: number | null | undefined, ltp: number | null | undefined) => {
   if (entry == null || ltp == null || !entry) return null;
@@ -345,12 +348,13 @@ export default function Home() {
 
   // COMBO: A+ = PT + PX + Morning BUY, A = PT + PX by 09:30 (same rules as the Pine COMBO script). BUY only.
   const combo = useMemo(() => buildCombo(pineSignals, signals as unknown as PtFull[]), [pineSignals, signals]);
+  const ptS1 = useMemo(() => buildPtS1(pineSignals, signals as unknown as PtFull[]), [pineSignals, signals]);
   const comboOf = (symbol: string) => combo.get(String(symbol || "").trim().toUpperCase());
   const comboBadge = (symbol: string) => {
     const info = comboOf(symbol);
     if (!info) return null;
-    const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false}) : "—");
-    const title = `COMBO ${info.grade} BUY · PT ${hm(info.ptTime)} · PX ${info.px} ${hm(info.pxTime)}${info.mm ? ` · MM ${info.mm} ${hm(info.mmTime)}` : " · MM abhi nahi"} · poora hua ${hm(info.completedAt)}`;
+    const hm = hmClose;
+    const title = `COMBO ${info.grade} BUY · PT ${hm(info.ptTime)} · PX ${info.px} ${hm(info.pxTime)}${info.mm ? ` · MM ${info.mm} ${hm(info.mmTime)}` : " · MM abhi nahi"} · poora hua ${hm(info.completedAt)} (candle close times)`;
     const plus = info.grade === "A+";
     return (
       <span className="comboBadge" title={title} style={{display: "inline-flex", gap: 4, alignItems: "center", marginLeft: 8}}>
@@ -690,6 +694,34 @@ export default function Home() {
           : <div className="filingsEmpty">No same-day Moneycontrol or Upstox article has matched the scanner universe yet. The worker checks publisher pages every 15 minutes.</div>}
       </section>
       </details>
+
+      <section className="ptS1" aria-label="Brahmos star, PT BUY, then S1">
+        <div className="ptS1Head"><div><span className="deskKicker">★ → PT → S1</span><h2>PT ke baad S1 aaya</h2><p>Brahmos ★ pehle, phir PT BUY, uske baad PX / Morning ka S1. Do entry saath me: PT candle close (hindsight) aur S1 candle close (asli entry). Har entry ka apna SL aur T1.</p></div><span className="ptS1Count">{ptS1.length} stock</span></div>
+        {ptS1.length ? ptS1.map(item => {
+          const ltp = livePrices[item.symbol]?.ltp ?? null;
+          const box = (title: string, tag: string, entry: number | null, stop: number | null, t1: number | null, t2: number | null) => {
+            const pct = pnlPct("BUY", entry, ltp);
+            return (
+              <div className="ptS1Box">
+                <div className="ptS1BoxTitle">{title}<small>{tag}</small></div>
+                <div className="ptS1Nums"><span>Entry<b>{fmt(entry)}</b></span><span>SL<b>{fmt(stop)}</b></span><span>T1<b>{fmt(t1)}</b></span><span>T2<b>{fmt(t2)}</b></span></div>
+                <div className={`ptS1Pnl ${pnlTone(pct)}`}>LTP <b>{ltp == null ? "—" : fmt(ltp)}</b>{pct != null && <em>{pct > 0 ? "+" : ""}{fmt(pct)}%</em>}</div>
+              </div>
+            );
+          };
+          return (
+            <div className="ptS1Row" key={item.symbol}>
+              <div className="ptS1Who">
+                <strong>{item.symbol}</strong>{comboBadge(item.symbol)}
+                <small>{"★".repeat(Math.max(1, item.stars))} {hmClose(item.starTime)} → PT {hmClose(item.ptTime)}{item.ptScore != null ? ` · ${fmt(item.ptScore, 0)}` : ""}{item.ptGrade ? ` ${item.ptGrade}` : ""} → {item.s1Script} {item.s1Type}{item.s1Head ? ` ${item.s1Head}` : ""} {hmClose(item.s1Time)} · PT ke {item.minutesAfter} min baad</small>
+              </div>
+              {box("PT ENTRY", "hindsight: S1 tab pata nahi hota", item.ptEntry, item.ptStop, item.ptT1, item.ptT2)}
+              {box("S1 ENTRY", "asli entry", item.s1Entry, item.s1Stop, item.s1T1, item.s1T2)}
+            </div>
+          );
+        }) : <div className="deskEmpty">Abhi koi stock nahi: Brahmos ★ + PT BUY ke baad S1 ka intezaar.</div>}
+        <div className="deskFoot">29 din ke replay (44 stock): PT entry se T1 pehle 95% aur close +1.71%, par ye hindsight hai. S1 entry se T1 pehle 60% aur close +0.51%. Time = candle close (IST). Sirf BUY, PT CONFIRMED.</div>
+      </section>
 
       <section className="desk" aria-label="Scanner decision overview">
         <div className="deskHead"><div><span className="deskKicker">TODAY AT A GLANCE</span><h2>Movement watch & confirmations</h2><p>Pre-market rows are watch candidates. Only a completed 5-minute break is a confirmed signal.</p></div><div className={health.status === "LIVE" ? "statusChip live" : "statusChip"}>{health.status === "LIVE" ? "● LIVE WORKER" : "● WORKER " + health.status}<small>Heartbeat {timeFmt(health.last_run_at)} IST</small></div></div>
@@ -1060,6 +1092,18 @@ export default function Home() {
         .deskPanel { border:1px solid #253952; border-radius:11px; background:#0a1320; overflow:hidden; }
         .deskPanelTitle { display:flex; justify-content:space-between; padding:11px 13px; background:#142238; color:#dce8f7; font-size:11px; font-weight:800; letter-spacing:.5px; }
         .deskPanelTitle span { color:#91a6c1; font-weight:600; letter-spacing:0; }
+        .ptS1 { margin:14px 0; border:1px solid #253952; border-radius:11px; background:#0a1320; overflow:hidden; }
+        .ptS1Head { display:flex; justify-content:space-between; gap:12px; padding:12px 14px; background:#142238; }
+        .ptS1Head h2 { margin:2px 0 4px; font-size:16px; color:#f0f5fb; } .ptS1Head p { margin:0; color:#97a9be; font-size:11.5px; max-width:900px; }
+        .ptS1Count { color:#91a6c1; font-size:12px; font-weight:700; white-space:nowrap; }
+        .ptS1Row { display:grid; grid-template-columns:minmax(240px,1.3fr) 1fr 1fr; gap:10px; align-items:stretch; padding:10px 14px; border-top:1px solid #1b2c42; }
+        .ptS1Who strong { color:#f0f5fb; font-size:14px; } .ptS1Who small { display:block; margin-top:5px; color:#97a9be; font-size:11px; line-height:1.45; }
+        .ptS1Box { border:1px solid #223650; border-radius:8px; padding:7px 9px; background:#0d1a2b; }
+        .ptS1BoxTitle { color:#dce8f7; font-size:10.5px; font-weight:800; letter-spacing:.5px; } .ptS1BoxTitle small { margin-left:6px; color:#8aa0bb; font-weight:500; letter-spacing:0; }
+        .ptS1Nums { display:flex; gap:12px; margin-top:5px; } .ptS1Nums span { display:flex; flex-direction:column; color:#8aa0bb; font-size:10px; } .ptS1Nums b { color:#e8f0fa; font-size:12.5px; }
+        .ptS1Pnl { margin-top:5px; font-size:11.5px; color:#97a9be; } .ptS1Pnl b { color:#e8f0fa; margin:0 6px 0 3px; } .ptS1Pnl em { font-style:normal; font-weight:800; }
+        .ptS1Pnl.profit em { color:#34d399; } .ptS1Pnl.loss em { color:#f87171; }
+        @media (max-width:900px) { .ptS1Row { grid-template-columns:1fr; } }
         .deskItem { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 13px; border-top:1px solid #1b2c42; }
         .deskItem b { color:#f0f5fb; font-size:13px; } .deskItem small { display:block; margin-top:3px; color:#97a9be; font-size:11px; } .deskItem strong { color:#d9e9fb; font-size:13px; }
         .deskItem em { font-size:10px; font-style:normal; margin-left:5px; } .deskItem em.up { color:#54dbaa; } .deskItem em.down { color:#ff8292; }
