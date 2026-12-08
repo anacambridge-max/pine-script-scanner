@@ -7,7 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
-import { mergeTvSignals, onBrahmosList, buildConfluence, PineRow } from "./lib/confluence";
+import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, PineRow } from "./lib/confluence";
 
 type HotStock = {
   id: string; trade_date: string; symbol: string; company_name: string | null;
@@ -476,6 +476,38 @@ export default function Home() {
           );
         })}
       </section>
+
+      {(() => {
+        const aList = buildAList(pineSignals);
+        return (
+          <section className="pinePanel aListPanel" aria-label="A-LIST">
+            <div className="pinePanelHead"><strong>A-LIST · pehle yahan dekho</strong><span>{aList.length} stocks</span></div>
+            <small className="pinePanelHint">PRIME + BRAHMOS dono aaye, ya exactly 3 scripts agree · 7-8 Dec ke data par based (sirf 2 din, pakka rule nahi) · T1 par book karo, din bhar hold mat karo · SELL/girte din mein sambhal ke</small>
+            {aList.length === 0 && <div className="tvEmpty">Abhi koi stock A-LIST ke rule par nahi aaya.</div>}
+            <div className="aListGrid">
+              {aList.map(item => (
+                <div key={item.key} className={`tvCard ${item.side === "BUY" ? "buy" : "sell"}${bv9(item.symbol) ? " bv9" : ""}`}>
+                  <div className="tvTop">
+                    <span className="tvTime">{clock(item.time)}</span>
+                    <strong className="tvSym">{item.symbol}</strong>
+                    <span className={`tvChip ${item.side === "BUY" ? "buy" : "sell"}`}>{item.side}</span>
+                    {bv9Badge(item.symbol)}
+                    <span className="tvLtp">{ltpTag(item.symbol, item.side, item.entry)}</span>
+                  </div>
+                  <div className="tvMid">
+                    <span className="aListWhy">{item.reasons.join(" · ")} <em>({item.scripts.join(" + ")})</em></span>
+                    <span className="tvNums">
+                      <span>Entry <b>{item.entry == null ? "—" : fmt(item.entry)}</b></span>
+                      <span>SL <b>{item.entry && item.stop_loss ? `${fmt(Math.abs(item.entry - item.stop_loss) / item.entry * 100)}%` : "—"}</b></span>
+                      <span>T1 <b>{item.target1 == null ? "—" : fmt(item.target1)}</b></span>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
 
       <section className={`pinePanel brahmosPanel`} aria-label="Brahmos V9">
         <div className="pinePanelHead"><strong>BRAHMOS V9 · 5m (till 09:45)</strong><span>{brahmosRows.length} signals</span></div>
@@ -1138,6 +1170,10 @@ export default function Home() {
         .exportBar a { padding: 5px 12px; border-radius: 8px; background: #16a34a; color: #fff; font-weight: 700; text-decoration: none; }
         .exportMsg { font-style: normal; color: #facc15; }
         .exportBar a:hover { background: #15803d; }
+        .aListGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 8px; margin-top: 10px; }
+        .aListGrid .tvCard { margin-bottom: 0; }
+        .aListWhy { font-size: 12px; font-weight: 700; color: #facc15; }
+        .aListWhy em { font-style: normal; font-weight: 500; color: #9fb0c7; }
         .tvCols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; align-items: start; }
         @media (max-width: 900px) { .tvCols { grid-template-columns: 1fr; } }
         .tvColHead { display: flex; justify-content: space-between; font-weight: 800; font-size: 13px; letter-spacing: .06em; padding: 6px 10px; border-radius: 8px; margin-bottom: 6px; }
