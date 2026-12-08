@@ -484,7 +484,7 @@ export default function Home() {
         return (
           <section className="pinePanel aListPanel" aria-label="A-LIST">
             <div className="pinePanelHead"><strong>A-LIST · pehle yahan dekho</strong><span>A {aList.filter(i => i.tier === "A").length} · B {aList.filter(i => i.tier === "B").length}</span></div>
-            <small className="pinePanelHint">A = Brahmos + MM + PX (dono din ka sabse achha, sirf 13 stocks ka data) · B = baaki PRIME + BRAHMOS ya 3 scripts agree · 7-8 Dec ke data par based (sirf 2 din, pakka rule nahi) · T1 par book karo, din bhar hold mat karo · SELL/girte din mein sambhal ke</small>
+            <small className="pinePanelHint">A = Brahmos + MM + PX · B = baaki PRIME + BRAHMOS ya 3 scripts agree · T1 par book karo, din bhar hold mat karo · SELL/girte din mein sambhal ke</small>
             {aWarn && <div className="aListWarn">⚠ {aWarn}</div>}
             {aList.length === 0 && <div className="tvEmpty">Abhi koi stock A-LIST ke rule par nahi aaya.</div>}
             <div className="aListGrid">
