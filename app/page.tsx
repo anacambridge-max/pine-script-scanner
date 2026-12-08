@@ -7,7 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
-import { mergeTvSignals, onBrahmosList, buildConfluence, rankWithBrahmos, PineRow } from "./lib/confluence";
+import { mergeTvSignals, onBrahmosList, buildConfluence, PineRow } from "./lib/confluence";
 
 type HotStock = {
   id: string; trade_date: string; symbol: string; company_name: string | null;
@@ -344,16 +344,31 @@ export default function Home() {
 
   const compareAlignedSelections = (a: typeof selectorRows[number], b: typeof selectorRows[number]) =>
     alignmentFor(b.signal).count - alignmentFor(a.signal).count || compareSelections(a, b);
-  const topBuys = selectorRows.filter(x => x.signal.signal_type === "BUY").sort(compareAlignedSelections).slice(0, 10);
-  const topSells = selectorRows.filter(x => x.signal.signal_type === "SELL").sort(compareAlignedSelections).slice(0, 10);
+  const allBuys = selectorRows.filter(x => x.signal.signal_type === "BUY").sort(compareAlignedSelections);
+  const allSells = selectorRows.filter(x => x.signal.signal_type === "SELL").sort(compareAlignedSelections);
+  const topBuys = allBuys.slice(0, 10);
+  // The Confirmed Signals table shows only strong scores (85 and above).
+  const tableRows = filtered.filter(signal => Number(signal.score ?? 0) >= 85);
+  const topSells = allSells.slice(0, 10);
 
-  // Brahmos (BUY, until 09:45) and Brahmos + Prime stocks go first in TOP BUY.
+  // TOP BUY / TOP SELL cards: the same selection rules as always, decided from the first two 5m candles
+  // (09:15 and 09:20, both closed by 09:25). Later signals never replace the card. If nothing qualified that
+  // early, the card falls back to all of today's signals.
+  const TOP_CARD_LAST_CANDLE = 9 * 60 + 20;
+  const candleMinutes = (signal: Signal) => {
+    const iso = (signal.metadata as {full_result?: {timestamp?: string}} | undefined)?.full_result?.timestamp ?? signal.signal_time;
+    if (!iso) return Infinity;
+    const parts = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false}).formatToParts(new Date(iso));
+    return (Number(parts.find(p => p.type === "hour")?.value) % 24) * 60 + Number(parts.find(p => p.type === "minute")?.value);
+  };
+  const frozenTop = (rows: typeof selectorRows) => {
+    const early = rows.filter(row => candleMinutes(row.signal) <= TOP_CARD_LAST_CANDLE);
+    return (early.length ? early : rows)[0];
+  };
+
+  // Brahmos / Prime confluence for labels and the BRAHMOS V9 highlight.
   const confluence = useMemo(() => buildConfluence(pineSignals, signals), [pineSignals, signals]);
   const confOf = (symbol: string) => confluence.get(String(symbol || "").trim().toUpperCase());
-  const brahmosItem = (row: PineRow) => ({
-    signal: {symbol: row.symbol, signal_type: "BUY", signal_state: "CONFIRMED", entry: row.entry, stop_loss: row.stop_loss, target1: row.target1, target2: row.target2, ltp: row.price},
-    tier: "BRAHMOS", reasons: [],
-  }) as unknown as typeof selectorRows[number];
   // The Mac app window cannot save downloads itself; it exposes pywebview's save_export, which saves to ~/Downloads.
   const [exportMsg, setExportMsg] = useState("");
   const downloadExcel = async (event: React.MouseEvent, days: string) => {
@@ -368,13 +383,13 @@ export default function Home() {
       setExportMsg("Excel nahi bana: app se save nahi hua");
     }
   };
-  const cardBuy = rankWithBrahmos(topBuys, confluence, brahmosItem)[0];
+  const cardBuy = frozenTop(allBuys);
   // No PT SELL yet (or PT rows missing): fall back to the best Pine SELL (TOP PICK > PRIME > S1, earliest first).
   const sellRank = (kind: string) => (kind.startsWith("TOP PICK") ? 0 : kind.startsWith("PRIME") ? 1 : 2);
   const pineSell = pineSignals
     .filter(row => (row.script === "PXS1" || row.script === "MORNING") && /SELL$/.test(row.kind.toUpperCase()))
     .sort((a, b) => sellRank(a.kind) - sellRank(b.kind) || Date.parse(a.bar_time) - Date.parse(b.bar_time))[0];
-  const cardSell = topSells[0] ?? (pineSell ? ({
+  const cardSell = frozenTop(allSells) ?? (pineSell ? ({
     signal: {symbol: pineSell.symbol, signal_type: "SELL", signal_state: "CONFIRMED", entry: pineSell.entry, stop_loss: pineSell.stop_loss, target1: pineSell.target1, target2: pineSell.target2, ltp: pineSell.price},
     tier: `${pineSell.kind} · Pine signal`, reasons: [],
   }) as unknown as typeof selectorRows[number] : undefined);
@@ -838,10 +853,10 @@ export default function Home() {
 
       </details>
 
-      <details className="detailGroup signalDetails" open={patternFilter !== "ALL"}><summary>View matching confirmed signals <span>{filtered.length} rows · sortable table</span></summary>
+      <details className="detailGroup signalDetails" open={patternFilter !== "ALL"}><summary>View matching confirmed signals <span>{tableRows.length} rows · score 85+ · sortable table</span></summary>
       <section className="tableWrap">
         <div className="tableHead">
-          <div><strong>Confirmed Signals</strong><span>{filtered.length} rows · click any column to sort</span></div>
+          <div><strong>Confirmed Signals</strong><span>{tableRows.length} rows · score 85 and above · click any column to sort</span></div>
           <div className="legend"><span><i className="legendBuy" /> BUY</span><span><i className="legendSell" /> SELL</span><span>Score / 100</span></div>
         </div>
         <div className="tableScroll">
@@ -853,8 +868,8 @@ export default function Home() {
             ))}</tr></thead>
             <tbody>
               {loading ? <tr><td colSpan={columns.length} className="empty"><div className="spinner" /><strong>Loading scanner feed…</strong><span>Connecting to live confirmed signals</span></td></tr> :
-               filtered.length === 0 ? <tr><td colSpan={columns.length} className="empty"><strong>No signals match the selected filters</strong><span>Choose another pattern or wait for a qualifying completed 3M confirmation.</span></td></tr> :
-               filtered.map((signal) => {
+               tableRows.length === 0 ? <tr><td colSpan={columns.length} className="empty"><strong>No signals with score 85+ match the selected filters</strong><span>Choose another pattern or wait for a qualifying completed 3M confirmation.</span></td></tr> :
+               tableRows.map((signal) => {
                  const isBuy = signal.signal_type.toUpperCase().includes("BUY");
                  const score = Number(signal.score ?? 0);
                  return <tr key={signal.id}>
