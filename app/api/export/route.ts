@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
-import { enrich, summarize, SCRIPT_NAMES, type ExportRow, type SummaryLine } from "../../lib/export-stats";
+import { enrich, summarize, SCRIPT_NAMES, type ExportRow, type SummaryLine, type SectorCtx } from "../../lib/export-stats";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -74,7 +74,14 @@ export async function GET(request: Request) {
     } catch { /* try the next, smaller column list */ }
   }
   if (!raw) return NextResponse.json({ error: "Pine signal query failed." }, { status: 502 });
-  const rows = enrich(raw as unknown as ExportRow[]);
+  const sectors = new Map<string, SectorCtx>();
+  try {
+    const ctxRows = await fetchAll(supabaseUrl, key, "scanner_market_context", {
+      select: "trade_date,symbol,sector_context", and: `(trade_date.gte.${from},trade_date.lte.${to})`,
+    });
+    for (const c of ctxRows as { trade_date: string; symbol: string; sector_context: SectorCtx | null }[]) sectors.set(`${c.trade_date}|${c.symbol}`, c.sector_context ?? {});
+  } catch { /* sector columns stay empty */ }
+  const rows = enrich(raw as unknown as ExportRow[], sectors);
 
   let pt: Record<string, unknown>[] = [];
   try {
@@ -95,7 +102,9 @@ export async function GET(request: Request) {
     { header: "Script", key: "script", width: 16 }, { header: "Signal", key: "kind", width: 16 }, { header: "Side", key: "side", width: 7 },
     { header: "Stars", key: "stars", width: 7 }, { header: "W", key: "w", width: 5 }, { header: "Time bucket", key: "bucket", width: 12 },
     { header: "Brahmos same day", key: "brahmos", width: 11 }, { header: "Scripts agreeing (same side)", key: "confluence", width: 12 },
-    { header: "Which scripts", key: "scripts_on_side", width: 34 },
+    { header: "Which scripts", key: "scripts_on_side", width: 34 }, { header: "Tier (A = Brahmos+MM+PX)", key: "tier", width: 10 },
+    { header: "Sector", key: "sector", width: 22 }, { header: "Sector change %", key: "sector_change", width: 9 }, { header: "Sector gainer rank", key: "sector_gainer_rank", width: 8 },
+    { header: "Sector loser rank", key: "sector_loser_rank", width: 8 }, { header: "Sector support", key: "sector_support", width: 26 }, { header: "Day top-10 gainer", key: "day_top10", width: 9 },
     { header: "Entry", key: "entry", width: 10 }, { header: "SL", key: "stop_loss", width: 10 }, { header: "T1", key: "target1", width: 10 }, { header: "T2", key: "target2", width: 10 },
     { header: "Risk %", key: "risk_pct", width: 8 }, { header: "First hit", key: "first_hit", width: 11 }, { header: "T2 reached", key: "hit_t2", width: 10 },
     { header: "Min to hit", key: "minutes_to_hit", width: 9 },
@@ -106,7 +115,7 @@ export async function GET(request: Request) {
   for (const r of rows) {
     ws.addRow({
       ...r, script: SCRIPT_NAMES[r.script] ?? r.script, w: r.w ? "W" : "", brahmos: r.brahmos_same_day ? "Yes" : "",
-      hit_t2: r.hit_t2 == null ? "" : r.hit_t2 ? "Yes" : "No",
+      hit_t2: r.hit_t2 == null ? "" : r.hit_t2 ? "Yes" : "No", day_top10: r.day_top10 ? "Yes" : "",
     });
   }
   const head = ws.getRow(1);
@@ -142,6 +151,9 @@ export async function GET(request: Request) {
   addSummary(sm, "With W vs without (PX / Morning)", summarize(labelled.filter(r => r.script === "PXS1" || r.script === "MORNING"), r => (r.w ? "W" : "no W")));
   addSummary(sm, "Brahmos stock the same day?", summarize(labelled, r => (r.brahmos_same_day ? "Brahmos stock" : "Not a Brahmos stock")));
   addSummary(sm, "Scripts agreeing on the same stock + side", summarize(labelled, r => `${r.confluence} script${r.confluence > 1 ? "s" : ""}`));
+  addSummary(sm, "Tier (A = Brahmos + MM + PX only, B = Brahmos + a Prime script)", summarize(labelled, r => (r.tier ? `Tier ${r.tier}` : "Other")));
+  addSummary(sm, "Sector support (sector in today's top 5 for the side)", summarize(labelled, r => r.sector_support));
+  addSummary(sm, "Did it end among the day's top-10 BUY gainers? (BUY only)", summarize(labelled.filter(r => r.side === "BUY"), r => `${r.script === "BRAHMOS" ? "Brahmos" : SCRIPT_NAMES[r.script] ?? r.script} · ${r.day_top10 ? "top-10 gainer" : "not top-10"}`));
   addSummary(sm, "Signal + time of day", summarize(labelled, r => `${r.kind} · ${r.bucket}`));
 
   // ---- PT 5m signals (optional)

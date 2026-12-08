@@ -181,7 +181,7 @@ export type AListItem = {
   key: string; symbol: string; side: "BUY" | "SELL"; time: string; scripts: string[]; count: number;
   hasPrime: boolean; hasBrahmos: boolean; reasons: string[];
   entry: number | null; stop_loss: number | null; target1: number | null; kinds: string[];
-  riskPct: number | null; noiseSl: boolean; sector: string | null; sectorFull: boolean;
+  tier: "A" | "B"; riskPct: number | null; noiseSl: boolean; sector: string | null; sectorFull: boolean;
 };
 
 /** Stops tighter than this are inside normal 5m candle noise (8 Dec: all four such A-LIST stops were hit). */
@@ -192,6 +192,7 @@ export const SECTOR_CAP = 2;
 const SCRIPT_SHORT: Record<PineRow["script"], string> = { PXS1: "PX", MORNING: "MM", BRAHMOS: "BRAHMOS", RT: "RT" };
 
 /**
+ * Tier A = Brahmos + Morning Movers + PX and nothing else (best on 7-8 Dec: 13 stocks, 69% closed up). Tier B = every other A-LIST stock.
  * A-LIST: the short list to actually look at. One row per stock and side. A stock makes it when
  *  - a PRIME signal and a Brahmos V9 signal both fired for it, or
  *  - exactly three of the Pine scripts (PX, Morning Movers, Brahmos, Rest Then Run) agree on the same side.
@@ -223,12 +224,13 @@ export function buildAList(rows: PineRow[], sectorOf: (symbol: string) => string
       key, symbol, side, time: entryRow.bar_time, scripts: scripts.map(s => SCRIPT_SHORT[s]), count: scripts.length,
       hasPrime, hasBrahmos, reasons, entry: entryRow.entry, stop_loss: entryRow.stop_loss, target1: entryRow.target1,
       kinds: [...new Set(ordered.map(r => r.kind))],
+      tier: scripts.length === 3 && ["BRAHMOS", "MORNING", "PXS1"].every(x => scripts.includes(x as PineRow["script"])) ? "A" : "B",
       riskPct: entryRow.entry && entryRow.stop_loss ? Math.abs(entryRow.entry - entryRow.stop_loss) / entryRow.entry * 100 : null,
       noiseSl: !!(entryRow.entry && entryRow.stop_loss && Math.abs(entryRow.entry - entryRow.stop_loss) / entryRow.entry * 100 < NOISE_SL_PCT),
       sector: sectorOf(symbol), sectorFull: false,
     });
   }
-  const sorted = items.sort((a, b) => b.reasons.length - a.reasons.length || Date.parse(a.time) - Date.parse(b.time) || a.symbol.localeCompare(b.symbol));
+  const sorted = items.sort((a, b) => (a.tier === b.tier ? 0 : a.tier === "A" ? -1 : 1) || b.reasons.length - a.reasons.length || Date.parse(a.time) - Date.parse(b.time) || a.symbol.localeCompare(b.symbol));
   // Max SECTOR_CAP per sector and side: the rest stay visible but are marked "sector full".
   const seen = new Map<string, number>();
   for (const item of sorted) {
