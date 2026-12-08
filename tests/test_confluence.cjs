@@ -86,21 +86,20 @@ test('merged TradingView labels: one card per candle, same order and wording as 
   assert.deepEqual(out.find(x => x.symbol === 'DABUR').lines, ['PX S1 2*']);
 });
 
-test('A-LIST keeps PRIME+Brahmos stocks and exactly-3-script stocks, one row per stock and side', () => {
+test('A-LIST rules: 3+ scripts or TOP PICK = A, MM + PX = B, single/Brahmos-only/RT-only never listed', () => {
   const { buildAList } = load('app/lib/confluence.ts');
-  const r = (id, script, symbol, kind, time = '2026-12-08T03:45:00Z', extra = {}) =>
+  const r = (id, script, symbol, kind, time = '2026-12-08T03:50:00Z', extra = {}) =>
     ({ id, script, symbol, kind, bar_time: time, price: 100, entry: 100, stop_loss: 99, target1: 102, target2: null, note: null, ...extra });
   const list = buildAList([
-    r(1, 'PXS1', 'AAA', 'PRIME BUY'), r(2, 'BRAHMOS', 'AAA', 'BRAHMOS BUY'),                       // prime + brahmos
-    r(3, 'PXS1', 'BBB', 'S1 BUY'), r(4, 'MORNING', 'BBB', 'S1 BUY'), r(5, 'RT', 'BBB', 'RT MOVE BUY'), // 3 scripts
-    r(6, 'BRAHMOS', 'CCC', 'BRAHMOS BUY'),                                                            // brahmos only
-    r(7, 'PXS1', 'DDD', 'PRIME BUY'), r(8, 'MORNING', 'DDD', 'S1 BUY'),                               // 2 scripts, no brahmos
-    r(9, 'PXS1', 'EEE', 'PRIME BUY'), r(10, 'MORNING', 'EEE', 'S1 BUY'), r(11, 'BRAHMOS', 'EEE', 'BRAHMOS BUY'), r(12, 'RT', 'EEE', 'RT MOVE BUY'), // 4 scripts incl prime+brahmos
-    r(13, 'PXS1', 'FFF', 'PRIME SELL'), r(14, 'BRAHMOS', 'FFF', 'BRAHMOS BUY'),                       // different sides: not a pair
-    r(15, 'BRAHMOS', 'GGG', 'WATCH'),
+    r(1, 'PXS1', 'AAA', 'PRIME BUY'), r(2, 'BRAHMOS', 'AAA', 'BRAHMOS BUY'),                          // PX + Brahmos: not enough
+    r(3, 'PXS1', 'BBB', 'S1 BUY'), r(4, 'MORNING', 'BBB', 'S1 BUY'), r(5, 'RT', 'BBB', 'RT MOVE BUY'), // 3 scripts -> A
+    r(6, 'BRAHMOS', 'CCC', 'BRAHMOS BUY'),                                                           // brahmos only
+    r(7, 'PXS1', 'DDD', 'PRIME BUY'), r(8, 'MORNING', 'DDD', 'S1 BUY'),                              // MM + PX -> B
+    r(9, 'PXS1', 'EEE', 'TOP PICK BUY'),                                                             // top pick alone -> A
+    r(10, 'PXS1', 'FFF', 'PRIME SELL'), r(11, 'MORNING', 'FFF', 'PRIME SELL'),                       // SELL pair: not listed
+    r(12, 'RT', 'GGG', 'RT MOVE BUY'),
   ]);
-  assert.deepEqual(list.map(x => `${x.symbol}:${x.reasons.join('+')}`), ['AAA:PRIME + BRAHMOS', 'BBB:3 SCRIPTS AGREE', 'EEE:PRIME + BRAHMOS']);
-  assert.equal(list[0].entry, 100);
+  assert.deepEqual(list.map(x => `${x.symbol}:${x.tier}:${x.reasons.join('+')}`), ['BBB:A:3 SCRIPTS AGREE', 'EEE:A:TOP PICK / BOTH', 'DDD:B:MM + PX']);
 });
 
 test('A-LIST uses the entry row time, flags noise SL, caps sectors and warns when one-sided', () => {
@@ -111,19 +110,32 @@ test('A-LIST uses the entry row time, flags noise SL, caps sectors and warns whe
   const rows = [];
   let id = 1;
   for (const s of ['M1', 'M2', 'M3', 'T1']) {
-    rows.push(r(id++, 'BRAHMOS', s, 'BRAHMOS BUY', '2026-12-08T03:45:00Z'));
-    rows.push(r(id++, 'PXS1', s, 'PRIME BUY', '2026-12-08T04:15:00Z', s === 'M1' ? { entry: 945.45, stop_loss: 942.45 } : {}));
+    rows.push(r(id++, 'MORNING', s, 'PRIME BUY', '2026-12-08T03:50:00Z'));
+    rows.push(r(id++, 'PXS1', s, 'PRIME BUY', '2026-12-08T03:55:00Z', s === 'M1' ? { entry: 945.45, stop_loss: 942.45 } : {}));
   }
   const list = buildAList(rows, sym => sectors[sym] ?? null);
   const m1 = list.find(x => x.symbol === 'M1');
-  assert.equal(m1.time, '2026-12-08T04:15:00Z');           // PRIME row time, not the earlier Brahmos time
-  assert.equal(m1.noiseSl, true);                           // 0.32% stop
+  assert.equal(m1.time, '2026-12-08T03:50:00Z');            // first PRIME row = entry row
+  assert.equal(m1.qualifiedAt, '2026-12-08T03:55:00Z');     // MM + PX complete at the PX bar
+  assert.equal(m1.entry, 100);
   assert.equal(list.find(x => x.symbol === 'T1').noiseSl, false);
   assert.deepEqual(list.filter(x => x.sectorFull).map(x => x.symbol), ['M3']);
   assert.equal(aListWarning(list), null);                   // only 4 items
   const six = Array.from({ length: 6 }, (_, i) => ({ side: 'BUY', i }));
   assert.match(aListWarning(six), /Sab BUY/);
   assert.equal(aListWarning([...six.slice(0, 3), { side: 'SELL' }, { side: 'SELL' }, { side: 'BUY' }]), null);
+});
+
+test('A-LIST time: qualify after 09:45 IST = late (listed last), from 12:00 IST = hidden', () => {
+  const { buildAList } = load('app/lib/confluence.ts');
+  const r = (id, script, symbol, kind, time) => ({ id, script, symbol, kind, bar_time: time, price: 100, entry: 100, stop_loss: 99, target1: 102, target2: null, note: null });
+  const list = buildAList([
+    r(1, 'MORNING', 'EARLY', 'PRIME BUY', '2026-12-08T03:50:00Z'), r(2, 'PXS1', 'EARLY', 'PRIME BUY', '2026-12-08T03:55:00Z'),   // 09:20/09:25 IST
+    r(3, 'MORNING', 'LATE', 'PRIME BUY', '2026-12-08T03:50:00Z'), r(4, 'PXS1', 'LATE', 'PRIME BUY', '2026-12-08T04:40:00Z'),     // completes 10:10 IST
+    r(5, 'MORNING', 'GONE', 'PRIME BUY', '2026-12-08T03:50:00Z'), r(6, 'PXS1', 'GONE', 'PRIME BUY', '2026-12-08T06:40:00Z'),     // completes 12:10 IST
+    r(7, 'PXS1', 'SELLTOP', 'TOP PICK SELL', '2026-12-08T03:50:00Z'),
+  ]);
+  assert.deepEqual(list.map(x => `${x.symbol}:${x.late}:${x.weakSide}`), ['SELLTOP:false:false', 'EARLY:false:false', 'LATE:true:false']);
 });
 
 test('RT dedupe: one line per stock with repeat count, 5+ stocks in a candle = market move', () => {
@@ -141,12 +153,12 @@ test('RT dedupe: one line per stock with repeat count, 5+ stocks in a candle = m
   assert.equal(out[0].row.symbol, 'NHPC');                  // newest first
 });
 
-test('A-LIST tiers: A = exactly Brahmos + MM + PX, listed first; others B', () => {
+test('A-LIST tiers: 3+ scripts = A and listed before MM + PX B', () => {
   const { buildAList } = load('app/lib/confluence.ts');
-  const r = (id, script, symbol, kind, time = '2026-12-08T03:45:00Z') =>
+  const r = (id, script, symbol, kind, time = '2026-12-08T03:50:00Z') =>
     ({ id, script, symbol, kind, bar_time: time, price: 100, entry: 100, stop_loss: 99, target1: 102, target2: null, note: null });
   const list = buildAList([
-    r(1, 'PXS1', 'BBB', 'PRIME BUY'), r(2, 'BRAHMOS', 'BBB', 'BRAHMOS BUY'), r(3, 'RT', 'BBB', 'RT MOVE BUY'),
+    r(1, 'PXS1', 'BBB', 'PRIME BUY', '2026-12-08T03:50:00Z'), r(2, 'MORNING', 'BBB', 'PRIME BUY', '2026-12-08T03:50:00Z'),
     r(4, 'PXS1', 'AAA', 'PRIME BUY', '2026-12-08T04:00:00Z'), r(5, 'MORNING', 'AAA', 'PRIME BUY', '2026-12-08T04:00:00Z'), r(6, 'BRAHMOS', 'AAA', 'BRAHMOS BUY', '2026-12-08T04:00:00Z'),
   ]);
   assert.deepEqual(list.map(x => `${x.symbol}:${x.tier}`), ['AAA:A', 'BBB:B']);

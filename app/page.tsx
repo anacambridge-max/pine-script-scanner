@@ -484,19 +484,21 @@ export default function Home() {
         return (
           <section className="pinePanel aListPanel" aria-label="A-LIST">
             <div className="pinePanelHead"><strong>A-LIST · pehle yahan dekho</strong><span>A {aList.filter(i => i.tier === "A").length} · B {aList.filter(i => i.tier === "B").length}</span></div>
-            <small className="pinePanelHint">A = Brahmos + MM + PX · B = baaki PRIME + BRAHMOS ya 3 scripts agree · T1 par book karo, din bhar hold mat karo · SELL/girte din mein sambhal ke</small>
+            <small className="pinePanelHint">A = 3+ scripts agree ya TOP PICK/BOTH · B = MM + PX saath · 09:45 ke baad LATE (dim), 12:00 ke baad hide · SELL kamzor · T1 par book karo, din bhar hold mat karo</small>
             {aWarn && <div className="aListWarn">⚠ {aWarn}</div>}
             {aList.length === 0 && <div className="tvEmpty">Abhi koi stock A-LIST ke rule par nahi aaya.</div>}
             <div className="aListGrid">
               {aList.map(item => (
-                <div key={item.key} className={`tvCard ${item.side === "BUY" ? "buy" : "sell"}${bv9(item.symbol) ? " bv9" : ""}${item.sectorFull ? " sectorFull" : ""}${item.tier === "B" ? " tierB" : ""}`}>
+                <div key={item.key} className={`tvCard ${item.side === "BUY" ? "buy" : "sell"}${bv9(item.symbol) ? " bv9" : ""}${item.sectorFull ? " sectorFull" : ""}${item.tier === "B" ? " tierB" : ""}${item.late || item.weakSide ? " dimmed" : ""}`}>
                   <div className="tvTop">
                     <span className="tvTime">{clock(item.time)}</span>
                     <strong className="tvSym">{item.symbol}</strong>
                     <span className={`tvChip ${item.side === "BUY" ? "buy" : "sell"}`}>{item.side}</span>
-                    <span className={`aListTier ${item.tier}`} title={item.tier === "A" ? "Brahmos + MM + PX: dono din ka sabse achha combo" : "Prime + Brahmos ya 3 scripts, par A combo nahi"}>{item.tier}</span>
+                    <span className={`aListTier ${item.tier}`} title={item.tier === "A" ? "3+ scripts agree ya TOP PICK/BOTH: backtest me sabse achha" : "MM + PX saath: backtest me achha"}>{item.tier}</span>
                     {bv9Badge(item.symbol)}
                     {item.sectorFull && <span className="aListTag" title={`${item.sector}: pehle ${SECTOR_CAP} stocks le chuke ho`}>SECTOR FULL</span>}
+                    {item.late && <span className="aListTag noise" title="09:45 ke baad qualify hua: backtest me ye signals kamzor the">LATE</span>}
+                    {item.weakSide && <span className="aListTag" title="SELL signals me backtest me edge nahi mila">SELL WEAK</span>}
                     {item.noiseSl && <span className="aListTag noise" title="SL 0.5% se chhota: 5m candle ke noise me hit ho sakta hai">NOISE SL</span>}
                     <span className="tvLtp">{ltpTag(item.symbol, item.side, item.entry)}</span>
                   </div>
@@ -587,7 +589,7 @@ export default function Home() {
 
       <section className="pinePanel" aria-label="Rest Then Run watch">
         <div className="pinePanelHead"><strong>REST THEN RUN · watch MOVE (5m)</strong><span>{rtRows.length} signals</span></div>
-        <small className="pinePanelHint">Daily watch level broken by a 5m close · stop = day low · verify against TradingView before entry</small>
+        <small className="pinePanelHint">Akela RT kamzor hai (backtest: close -0.12%). Sirf confirmation: PX/MM/Brahmos ke saath 3+ scripts ho tab lo · 12:00 ke baad mat lo · stop = day low · TradingView se verify karo</small>
         {rtRows.length === 0 ? (
           <div className="selectorEmpty">No watch MOVE yet today.</div>
         ) : (
@@ -1181,6 +1183,7 @@ export default function Home() {
         .aListWarn { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: rgba(250,204,21,.12); border: 1px solid rgba(250,204,21,.45); color: #facc15; font-size: 13px; font-weight: 700; }
         .tvCard.sectorFull { opacity: .55; }
         .tvCard.tierB { opacity: .82; }
+        .tvCard.dimmed { opacity: .5; }
         .aListTier { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; }
         .aListTier.A { background: #facc15; color: #1a1a1a; }
         .aListTier.B { background: rgba(148,163,184,.25); color: #cbd5e1; }
