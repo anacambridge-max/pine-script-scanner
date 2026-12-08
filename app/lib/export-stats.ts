@@ -12,7 +12,28 @@ export type ExportRow = {
 export type Enriched = ExportRow & {
   time: string; side: "BUY" | "SELL" | ""; stars: number | null; w: boolean; bucket: string;
   risk_pct: number | null; giveback_pct: number | null; brahmos_same_day: boolean; confluence: number; scripts_on_side: string;
+  tier: "A" | "B" | ""; sector: string | null; sector_change: number | null; sector_gainer_rank: number | null; sector_loser_rank: number | null;
+  sector_support: string; day_top10: boolean;
 };
+
+export type SectorCtx = { sector?: string | null; sector_change?: number | null; sector_gainer_rank?: number | null; sector_loser_rank?: number | null };
+
+/** Same tiers as the dashboard A-LIST: A = Brahmos + Morning Movers + PX and nothing else; B = Brahmos with at least one Prime script. */
+export function tierOf(scripts: Set<string>): "A" | "B" | "" {
+  if (scripts.size === 3 && scripts.has("BRAHMOS") && scripts.has("MORNING") && scripts.has("PXS1")) return "A";
+  if (scripts.has("BRAHMOS") && (scripts.has("MORNING") || scripts.has("PXS1"))) return "B";
+  return "";
+}
+
+export const SECTOR_TOP_N = 5;
+
+export function sectorSupportOf(side: string, ctx: SectorCtx | undefined): string {
+  if (!ctx || !ctx.sector) return "No data";
+  const gain = ctx.sector_gainer_rank, lose = ctx.sector_loser_rank;
+  if (side === "BUY") return gain != null && gain <= SECTOR_TOP_N && (ctx.sector_change ?? 0) > 0 ? `With sector (top-${SECTOR_TOP_N} gainer)` : "Not a top sector";
+  if (side === "SELL") return lose != null && lose <= SECTOR_TOP_N && (ctx.sector_change ?? 0) < 0 ? `With sector (top-${SECTOR_TOP_N} loser)` : "Not a top sector";
+  return "No data";
+}
 
 export const SCRIPT_NAMES: Record<string, string> = {
   PXS1: "PX Prime / S1", MORNING: "Morning Movers", BRAHMOS: "Brahmos V9", RT: "Rest Then Run",
@@ -47,7 +68,7 @@ export function parseHead(note: string | null) {
   return { stars: m && m[1] ? Number(m[1]) : null, w: !!(m && m[2]) };
 }
 
-export function enrich(rows: ExportRow[]): Enriched[] {
+export function enrich(rows: ExportRow[], sectors: Map<string, SectorCtx> = new Map()): Enriched[] {
   const brahmosDays = new Set(rows.filter(r => r.script === "BRAHMOS").map(r => `${r.trade_date}|${r.symbol}`));
   const groups = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -56,9 +77,25 @@ export function enrich(rows: ExportRow[]): Enriched[] {
     const key = `${r.trade_date}|${r.symbol}|${side}`;
     (groups.get(key) ?? groups.set(key, new Set()).get(key)!).add(r.script);
   }
+  // each day's 10 best BUY stocks by close return (the "daily top gainers" the strategies should catch)
+  const closeByStock = new Map<string, number[]>();
+  for (const r of rows) {
+    const v = num(r.ret_eod);
+    if (sideOf(r.kind) !== "BUY" || v == null) continue;
+    const k = `${r.trade_date}|${r.symbol}`;
+    (closeByStock.get(k) ?? closeByStock.set(k, []).get(k)!).push(v);
+  }
+  const perDay = new Map<string, { symbol: string; v: number }[]>();
+  for (const [k, vs] of closeByStock) {
+    const [day, symbol] = k.split("|");
+    (perDay.get(day) ?? perDay.set(day, []).get(day)!).push({ symbol, v: vs.reduce((a, b) => a + b, 0) / vs.length });
+  }
+  const top10 = new Set<string>();
+  for (const [day, list] of perDay) for (const x of list.sort((a, b) => b.v - a.v).slice(0, 10)) top10.add(`${day}|${x.symbol}`);
   return rows.map(r => {
     const side = sideOf(r.kind);
     const t = istParts(r.bar_time);
+    const ctx = sectors.get(`${r.trade_date}|${r.symbol}`);
     const entry = num(r.entry), stop = num(r.stop_loss);
     const scripts = groups.get(`${r.trade_date}|${r.symbol}|${side}`) ?? new Set<string>();
     const head = parseHead(r.note);
@@ -74,6 +111,10 @@ export function enrich(rows: ExportRow[]): Enriched[] {
       brahmos_same_day: brahmosDays.has(`${r.trade_date}|${r.symbol}`),
       confluence: scripts.size,
       scripts_on_side: [...scripts].sort().map(s => SCRIPT_NAMES[s] ?? s).join(" + "),
+      tier: side ? tierOf(scripts) : "",
+      sector: ctx?.sector ?? null, sector_change: num(ctx?.sector_change), sector_gainer_rank: num(ctx?.sector_gainer_rank), sector_loser_rank: num(ctx?.sector_loser_rank),
+      sector_support: side ? sectorSupportOf(side, ctx) : "",
+      day_top10: side === "BUY" && top10.has(`${r.trade_date}|${r.symbol}`),
     };
   });
 }

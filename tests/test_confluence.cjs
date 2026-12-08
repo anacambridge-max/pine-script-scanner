@@ -140,3 +140,14 @@ test('RT dedupe: one line per stock with repeat count, 5+ stocks in a candle = m
   assert.equal(out.find(x => x.row.symbol === 'NHPC').cluster, false);
   assert.equal(out[0].row.symbol, 'NHPC');                  // newest first
 });
+
+test('A-LIST tiers: A = exactly Brahmos + MM + PX, listed first; others B', () => {
+  const { buildAList } = load('app/lib/confluence.ts');
+  const r = (id, script, symbol, kind, time = '2026-12-08T03:45:00Z') =>
+    ({ id, script, symbol, kind, bar_time: time, price: 100, entry: 100, stop_loss: 99, target1: 102, target2: null, note: null });
+  const list = buildAList([
+    r(1, 'PXS1', 'BBB', 'PRIME BUY'), r(2, 'BRAHMOS', 'BBB', 'BRAHMOS BUY'), r(3, 'RT', 'BBB', 'RT MOVE BUY'),
+    r(4, 'PXS1', 'AAA', 'PRIME BUY', '2026-12-08T04:00:00Z'), r(5, 'MORNING', 'AAA', 'PRIME BUY', '2026-12-08T04:00:00Z'), r(6, 'BRAHMOS', 'AAA', 'BRAHMOS BUY', '2026-12-08T04:00:00Z'),
+  ]);
+  assert.deepEqual(list.map(x => `${x.symbol}:${x.tier}`), ['AAA:A', 'BBB:B']);
+});

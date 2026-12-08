@@ -483,17 +483,18 @@ export default function Home() {
         const aWarn = aListWarning(aList);
         return (
           <section className="pinePanel aListPanel" aria-label="A-LIST">
-            <div className="pinePanelHead"><strong>A-LIST · pehle yahan dekho</strong><span>{aList.length} stocks</span></div>
-            <small className="pinePanelHint">PRIME + BRAHMOS dono aaye, ya exactly 3 scripts agree · 7-8 Dec ke data par based (sirf 2 din, pakka rule nahi) · T1 par book karo, din bhar hold mat karo · SELL/girte din mein sambhal ke</small>
+            <div className="pinePanelHead"><strong>A-LIST · pehle yahan dekho</strong><span>A {aList.filter(i => i.tier === "A").length} · B {aList.filter(i => i.tier === "B").length}</span></div>
+            <small className="pinePanelHint">A = Brahmos + MM + PX (dono din ka sabse achha, sirf 13 stocks ka data) · B = baaki PRIME + BRAHMOS ya 3 scripts agree · 7-8 Dec ke data par based (sirf 2 din, pakka rule nahi) · T1 par book karo, din bhar hold mat karo · SELL/girte din mein sambhal ke</small>
             {aWarn && <div className="aListWarn">⚠ {aWarn}</div>}
             {aList.length === 0 && <div className="tvEmpty">Abhi koi stock A-LIST ke rule par nahi aaya.</div>}
             <div className="aListGrid">
               {aList.map(item => (
-                <div key={item.key} className={`tvCard ${item.side === "BUY" ? "buy" : "sell"}${bv9(item.symbol) ? " bv9" : ""}${item.sectorFull ? " sectorFull" : ""}`}>
+                <div key={item.key} className={`tvCard ${item.side === "BUY" ? "buy" : "sell"}${bv9(item.symbol) ? " bv9" : ""}${item.sectorFull ? " sectorFull" : ""}${item.tier === "B" ? " tierB" : ""}`}>
                   <div className="tvTop">
                     <span className="tvTime">{clock(item.time)}</span>
                     <strong className="tvSym">{item.symbol}</strong>
                     <span className={`tvChip ${item.side === "BUY" ? "buy" : "sell"}`}>{item.side}</span>
+                    <span className={`aListTier ${item.tier}`} title={item.tier === "A" ? "Brahmos + MM + PX: dono din ka sabse achha combo" : "Prime + Brahmos ya 3 scripts, par A combo nahi"}>{item.tier}</span>
                     {bv9Badge(item.symbol)}
                     {item.sectorFull && <span className="aListTag" title={`${item.sector}: pehle ${SECTOR_CAP} stocks le chuke ho`}>SECTOR FULL</span>}
                     {item.noiseSl && <span className="aListTag noise" title="SL 0.5% se chhota: 5m candle ke noise me hit ho sakta hai">NOISE SL</span>}
@@ -1179,6 +1180,10 @@ export default function Home() {
         .aListGrid .tvCard { margin-bottom: 0; }
         .aListWarn { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: rgba(250,204,21,.12); border: 1px solid rgba(250,204,21,.45); color: #facc15; font-size: 13px; font-weight: 700; }
         .tvCard.sectorFull { opacity: .55; }
+        .tvCard.tierB { opacity: .82; }
+        .aListTier { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; }
+        .aListTier.A { background: #facc15; color: #1a1a1a; }
+        .aListTier.B { background: rgba(148,163,184,.25); color: #cbd5e1; }
         .aListTag { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(148,163,184,.2); color: #cbd5e1; letter-spacing: .04em; }
         .aListTag.noise { background: rgba(248,113,113,.18); color: #fca5a5; }
         .rtRepeat { font-size: 11px; color: #9fb0c7; margin-left: 6px; }
