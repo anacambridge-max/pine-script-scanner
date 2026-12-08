@@ -85,3 +85,20 @@ test('merged TradingView labels: one card per candle, same order and wording as 
   assert.equal(infy2.star, true);
   assert.deepEqual(out.find(x => x.symbol === 'DABUR').lines, ['PX S1 2*']);
 });
+
+test('A-LIST keeps PRIME+Brahmos stocks and exactly-3-script stocks, one row per stock and side', () => {
+  const { buildAList } = load('app/lib/confluence.ts');
+  const r = (id, script, symbol, kind, time = '2026-12-08T03:45:00Z', extra = {}) =>
+    ({ id, script, symbol, kind, bar_time: time, price: 100, entry: 100, stop_loss: 99, target1: 102, target2: null, note: null, ...extra });
+  const list = buildAList([
+    r(1, 'PXS1', 'AAA', 'PRIME BUY'), r(2, 'BRAHMOS', 'AAA', 'BRAHMOS BUY'),                       // prime + brahmos
+    r(3, 'PXS1', 'BBB', 'S1 BUY'), r(4, 'MORNING', 'BBB', 'S1 BUY'), r(5, 'RT', 'BBB', 'RT MOVE BUY'), // 3 scripts
+    r(6, 'BRAHMOS', 'CCC', 'BRAHMOS BUY'),                                                            // brahmos only
+    r(7, 'PXS1', 'DDD', 'PRIME BUY'), r(8, 'MORNING', 'DDD', 'S1 BUY'),                               // 2 scripts, no brahmos
+    r(9, 'PXS1', 'EEE', 'PRIME BUY'), r(10, 'MORNING', 'EEE', 'S1 BUY'), r(11, 'BRAHMOS', 'EEE', 'BRAHMOS BUY'), r(12, 'RT', 'EEE', 'RT MOVE BUY'), // 4 scripts incl prime+brahmos
+    r(13, 'PXS1', 'FFF', 'PRIME SELL'), r(14, 'BRAHMOS', 'FFF', 'BRAHMOS BUY'),                       // different sides: not a pair
+    r(15, 'BRAHMOS', 'GGG', 'WATCH'),
+  ]);
+  assert.deepEqual(list.map(x => `${x.symbol}:${x.reasons.join('+')}`), ['AAA:PRIME + BRAHMOS', 'BBB:3 SCRIPTS AGREE', 'EEE:PRIME + BRAHMOS']);
+  assert.equal(list[0].entry, 100);
+});

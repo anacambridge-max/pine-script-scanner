@@ -176,3 +176,48 @@ export function mergeTvSignals(rows: PineRow[], pt: PtFull[] = []): MergedSignal
     star: g.star, entry: g.entry, stop_loss: g.stop_loss, target1: g.target1, target2: g.target2,
   })).filter(g => g.lines.length);
 }
+
+export type AListItem = {
+  key: string; symbol: string; side: "BUY" | "SELL"; time: string; scripts: string[]; count: number;
+  hasPrime: boolean; hasBrahmos: boolean; reasons: string[];
+  entry: number | null; stop_loss: number | null; target1: number | null; kinds: string[];
+};
+
+const SCRIPT_SHORT: Record<PineRow["script"], string> = { PXS1: "PX", MORNING: "MM", BRAHMOS: "BRAHMOS", RT: "RT" };
+
+/**
+ * A-LIST: the short list to actually look at. One row per stock and side. A stock makes it when
+ *  - a PRIME signal and a Brahmos V9 signal both fired for it, or
+ *  - exactly three of the Pine scripts (PX, Morning Movers, Brahmos, Rest Then Run) agree on the same side.
+ * Based on 7-8 Dec outcomes (two days only, so a starting rule, not a proven one).
+ */
+export function buildAList(rows: PineRow[]): AListItem[] {
+  const groups = new Map<string, PineRow[]>();
+  for (const row of rows) {
+    const kind = (row.kind || "").toUpperCase();
+    const side = kind.endsWith("SELL") ? "SELL" : kind.endsWith("BUY") ? "BUY" : null;
+    if (!side) continue;
+    const key = `${String(row.symbol || "").trim().toUpperCase()}|${side}`;
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push(row);
+  }
+  const items: AListItem[] = [];
+  for (const [key, list] of groups) {
+    const scripts = [...new Set(list.map(r => r.script))];
+    const hasPrime = list.some(r => (r.script === "PXS1" || r.script === "MORNING") && r.kind.toUpperCase().startsWith("PRIME"));
+    const hasBrahmos = list.some(r => r.script === "BRAHMOS");
+    const reasons: string[] = [];
+    if (hasPrime && hasBrahmos) reasons.push("PRIME + BRAHMOS");
+    if (scripts.length === 3) reasons.push("3 SCRIPTS AGREE");
+    if (!reasons.length) continue;
+    const ordered = [...list].sort((a, b) => Date.parse(a.bar_time) - Date.parse(b.bar_time));
+    const entryRow = ordered.find(r => r.entry != null && r.stop_loss != null && r.kind.toUpperCase().startsWith("PRIME"))
+      ?? ordered.find(r => r.entry != null && r.stop_loss != null) ?? ordered[0];
+    const [symbol, side] = key.split("|") as [string, "BUY" | "SELL"];
+    items.push({
+      key, symbol, side, time: ordered[0].bar_time, scripts: scripts.map(s => SCRIPT_SHORT[s]), count: scripts.length,
+      hasPrime, hasBrahmos, reasons, entry: entryRow.entry, stop_loss: entryRow.stop_loss, target1: entryRow.target1,
+      kinds: [...new Set(ordered.map(r => r.kind))],
+    });
+  }
+  return items.sort((a, b) => b.reasons.length - a.reasons.length || Date.parse(a.time) - Date.parse(b.time) || a.symbol.localeCompare(b.symbol));
+}
