@@ -137,12 +137,14 @@ _EMPTY = DayFeatures(
 
 
 def run_pxs1(stock: pd.DataFrame, daily: DailyContext, nifty: pd.DataFrame | None = None,
-             cfg: PxS1Config | None = None) -> list[dict]:
+             cfg: PxS1Config | None = None, trace: list | None = None) -> list[dict]:
     """Return PxS1 events for one stock.
 
     stock / nifty: DataFrames with ts, open, high, low, close, volume (5m bars).
     daily: DailyContext built from that stock's daily history.
     Event kinds: PRIME, S1_SIGNAL, S1_BLOCKED, TOP_PICK, EVENING_W.
+    trace: optional list; when given, one dict per regular-session bar is appended with the inputs and
+    flags behind the decision (used by scripts/parity_check.py). It never changes the result.
     """
     cfg = cfg or PxS1Config()
     x = _frame(stock, nifty)
@@ -295,6 +297,16 @@ def run_pxs1(stock: pd.DataFrame, daily: DailyContext, nifty: pd.DataFrame | Non
                            "rvol": rv_p, "risk_pct": 100 * p_sell_risk / c,
                            "entry": c, "stop": h, "t1": c - p_sell_risk, "t2": c - 2 * p_sell_risk})
 
+        tr = None
+        if trace is not None and regular:
+            tr = {"ts": r.ts, "o": o, "h": h, "l": l, "c": c, "v": v, "body": round(body, 2), "bull_loc": round(bull_loc, 2),
+                  "bear_loc": round(bear_loc, 2), "rv_p": None if is_nan(rv_p) else round(rv_p, 2), "open_avg": None if is_nan(open_avg) else round(open_avg, 0),
+                  "vol_prev20": None if is_nan(r.vol_prev20) else round(r.vol_prev20, 0), "pdh": pdh, "pdl": pdl, "pdc": pdc,
+                  "prior_atr": None if is_nan(r.prior_atr) else round(r.prior_atr, 2), "prior_r10": None if is_nan(r.prior_r10) else round(r.prior_r10, 2),
+                  "ema20": round(r.ema20, 2), "p_ready": bool(p_ready), "window": bool(prime_window), "fresh_buy": fresh_buy_name,
+                  "expanded": bool(expanded), "master_range": bool(master_range), "any_buy": bool(any_buy), "route": buy_route if any_buy else "",
+                  "risk_ok": bool(p_risk_buy_ok), "cool": bool(p_cool), "prime_buy": bool(prime_buy), "prime_sell": bool(prime_sell)}
+
         # ---------------- S1 (master -> setup -> trigger) ----------------
         rv1 = v / r.vol_incl20 if (not is_nan(r.vol_incl20) and r.vol_incl20 > 0) else NAN
         stars1 = 0 if is_nan(rv1) else 3 if rv1 >= 6.5 else 2 if rv1 >= 4 else 1 if rv1 >= 2 else 0
@@ -375,6 +387,12 @@ def run_pxs1(stock: pd.DataFrame, daily: DailyContext, nifty: pd.DataFrame | Non
             S.prev_master_dir = 1 if m_buy else (-1 if m_sell else 0)
             S.prev_master_stars = stars1
 
+        if tr is not None:
+            tr.update({"rv1": None if is_nan(rv1) else round(rv1, 2), "stars1": stars1, "m_buy": bool(m_buy), "m_sell": bool(m_sell),
+                       "up_break": bool(up_break), "pend_dir": S.pend_dir, "s1_sig": s1_sig, "s1_reasons": s1_reasons,
+                       "nC": None if is_nan(nC) else round(nC, 1), "nE": None if is_nan(nE) else round(nE, 1),
+                       "nifty_chg": None if is_nan(nifty_chg) else round(nifty_chg, 2), "gap_pct": None if is_nan(gap_pct) else round(gap_pct, 2)})
+            trace.append(tr)
         if s1_sig != 0:
             side = "BUY" if s1_sig == 1 else "SELL"
             risk = abs(s1_entry - s1_stop)
