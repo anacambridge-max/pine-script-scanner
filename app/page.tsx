@@ -7,7 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
-import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, SECTOR_CAP, PineRow } from "./lib/confluence";
+import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, buildCombo, comboRank, SECTOR_CAP, PineRow, PtFull } from "./lib/confluence";
 
 type HotStock = {
   id: string; trade_date: string; symbol: string; company_name: string | null;
@@ -343,13 +343,33 @@ export default function Home() {
     );
   };
 
+  // COMBO: A+ = PT + PX + Morning BUY, A = PT + PX by 09:30 (same rules as the Pine COMBO script). BUY only.
+  const combo = useMemo(() => buildCombo(pineSignals, signals as unknown as PtFull[]), [pineSignals, signals]);
+  const comboOf = (symbol: string) => combo.get(String(symbol || "").trim().toUpperCase());
+  const comboBadge = (symbol: string) => {
+    const info = comboOf(symbol);
+    if (!info) return null;
+    const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false}) : "—");
+    const title = `COMBO ${info.grade} BUY · PT ${hm(info.ptTime)} · PX ${info.px} ${hm(info.pxTime)}${info.mm ? ` · MM ${info.mm} ${hm(info.mmTime)}` : " · MM abhi nahi"} · poora hua ${hm(info.completedAt)}`;
+    const plus = info.grade === "A+";
+    return (
+      <span className="comboBadge" title={title} style={{display: "inline-flex", gap: 4, alignItems: "center", marginLeft: 8}}>
+        <span style={{padding: "2px 6px", borderRadius: 6, fontSize: 10, fontWeight: 800, letterSpacing: ".06em", background: plus ? "#facc15" : "#86efac", color: "#111827"}}>{info.grade} BUY</span>
+        <small style={{fontSize: 10, opacity: .8}}>{hm(info.ptTime)} · {hm(info.pxTime)}{info.mmTime ? ` · ${hm(info.mmTime)}` : ""}</small>
+        {info.late && <span style={{padding: "2px 5px", borderRadius: 6, fontSize: 10, fontWeight: 700, background: "#4b5563", color: "#f9fafb"}} title="PT 09:35 ke baad aaya: backtest me kamzor tha">LATE</span>}
+      </span>
+    );
+  };
+
   const selectorRows = filtered
     .filter(s => s.signal_state === "CONFIRMED" && ["BUY", "SELL"].includes(s.signal_type))
     .map(signal => ({signal, ...selectionRules(signal, contextBySymbol.get(signal.symbol)?.daily_context)}));
 
   const compareAlignedSelections = (a: typeof selectorRows[number], b: typeof selectorRows[number]) =>
     alignmentFor(b.signal).count - alignmentFor(a.signal).count || compareSelections(a, b);
-  const allBuys = selectorRows.filter(x => x.signal.signal_type === "BUY").sort(compareAlignedSelections);
+  // COMBO A+ first, then A, then the existing ranking (clues, candle quality, SL, volume) inside each group.
+  const allBuys = selectorRows.filter(x => x.signal.signal_type === "BUY")
+    .sort((a, b) => comboRank(comboOf(a.signal.symbol)) - comboRank(comboOf(b.signal.symbol)) || compareAlignedSelections(a, b));
   const allSells = selectorRows.filter(x => x.signal.signal_type === "SELL").sort(compareAlignedSelections);
   const topBuys = allBuys.slice(0, 10);
   // The Confirmed Signals table shows only strong scores (85 and above).
@@ -464,7 +484,7 @@ export default function Home() {
           const pct = item ? pnlPct(side, item.signal.entry, livePrices[item.signal.symbol]?.ltp ?? null) : null;
           return (
             <div key={side} className={`topTradeCard ${side.toLowerCase()}${item && isAligned(item.signal.symbol) ? " aligned" : ""}${hot ? " confluenceHot" : ""}`}>
-              <span className="topTradeSide">TOP {side}{item && bv9Badge(item.signal.symbol)}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}</span>
+              <span className="topTradeSide">TOP {side}{item && bv9Badge(item.signal.symbol)}{item && side === "BUY" && comboBadge(item.signal.symbol)}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}</span>
               {item ? (
                 <>
                   <strong>{item.signal.symbol}</strong>
@@ -642,7 +662,7 @@ export default function Home() {
           <div className="breadthCard"><div className="openingContextTitle">MARKET BREADTH <span>{breadth.label}</span></div><div className="breadthNumbers"><b className="up">{breadth.advances}<small>UP</small></b><b>{breadth.unchanged}<small>FLAT</small></b><b className="down">{breadth.declines}<small>DOWN</small></b><b>{breadth.ratio == null ? "—" : fmt(breadth.ratio)}<small>A:D</small></b></div><div className="breadthBar"><i style={{width: breadth.covered ? `${breadth.advances / breadth.covered * 100}%` : "0%"}} /><em style={{width: breadth.covered ? `${breadth.declines / breadth.covered * 100}%` : "0%"}} /></div><small className="openingNote">{breadth.covered}/{breadth.universe || "—"} F&amp;O stocks with today’s quote · partial coverage is marked above</small></div>
           <div className="rotationCard"><div className="openingContextTitle">SECTOR ROTATION <span>{rotatingSectors.length} mapped sectors</span></div>{rotatingSectors.length ? rotatingSectors.slice(0, 5).map((sector, index) => <div className="rotationRow" key={sector.sector}><span>{index + 1}. {sector.sector}</span><b className={sector.change >= 0 ? "up" : "down"}>{sector.change >= 0 ? "+" : ""}{fmt(sector.change)}%</b></div>) : <div className="deskEmpty">Sector quotes are not available yet.</div>}</div>
         </div>
-        <div className="openingColumns">{(["EXPLOSIVE", "STRONG", "SPURT"] as const).map(tier => <div className="openingColumn" key={tier}><div className={`openingColumnTitle ${tier.toLowerCase()}`}>{tier}<span>{openingLeaders.filter(row => row.tier === tier).length}</span></div>{openingLeaders.filter(row => row.tier === tier).map(row => <div className="openingItem" key={row.symbol}><div className="openingItemTop"><strong>{row.symbol}</strong><b className={row.direction === "UP WATCH" ? "up" : "down"}>{row.direction === "UP WATCH" ? "↑" : "↓"} {row.score}</b></div><div className="openingItemTags"><span>{row.volumeMultiple.toFixed(1)}× volume</span><span>{row.direction}</span><span>Gap {row.gapPct >= 0 ? "+" : ""}{fmt(row.gapPct)}%</span></div><p>{row.reasons.slice(1).join(" · ")}</p>{row.sectorLabel && <small className="openingSector">{row.sectorLabel}</small>}{articleBadge(row.symbol, row.openingCloseAt)}{row.confirmed && <small className="openingConfirmed">3M {row.direction === "UP WATCH" ? "BUY" : "SELL"} CONFIRMED</small>}</div>)}{openingLeaders.every(row => row.tier !== tier) && <div className="deskEmpty">No qualified stocks in this tier.</div>}</div>)}</div>
+        <div className="openingColumns">{(["EXPLOSIVE", "STRONG", "SPURT"] as const).map(tier => <div className="openingColumn" key={tier}><div className={`openingColumnTitle ${tier.toLowerCase()}`}>{tier}<span>{openingLeaders.filter(row => row.tier === tier).length}</span></div>{openingLeaders.filter(row => row.tier === tier).map(row => <div className="openingItem" key={row.symbol}><div className="openingItemTop"><strong>{row.symbol}</strong><b className={row.direction === "UP WATCH" ? "up" : "down"}>{row.direction === "UP WATCH" ? "↑" : "↓"} {row.score}</b></div><div className="openingItemTags"><span>{row.volumeMultiple.toFixed(1)}× volume</span><span>{row.direction}</span><span>Gap {row.gapPct >= 0 ? "+" : ""}{fmt(row.gapPct)}%</span></div><p>{row.reasons.slice(1).join(" · ")}</p>{row.sectorLabel && <small className="openingSector">{row.sectorLabel}</small>}{articleBadge(row.symbol, row.openingCloseAt)}{row.direction === "UP WATCH" && comboBadge(row.symbol)}{row.direction === "UP WATCH" && row.gapPct >= 2 && !row.confirmed && !comboOf(row.symbol) && <small className="openingSector" title="PT PDH close-break pe chalta hai: gap 2% se upar khulne par PT / A+ aane ki umeed kam">gap-up: PT/A+ kam aata hai, yahi list dekho</small>}{row.confirmed && <small className="openingConfirmed">3M {row.direction === "UP WATCH" ? "BUY" : "SELL"} CONFIRMED</small>}</div>)}{openingLeaders.every(row => row.tier !== tier) && <div className="deskEmpty">No qualified stocks in this tier.</div>}</div>)}</div>
         <small className="openingNote openingFooter">Minimum: 3× relative opening volume, 35% candle body, directional close near the candle edge and 0.5% move from previous close. Gap-led exception: ≥2% same-direction gap, ≥10× volume, ≥30% body and ≥65% directional close. Scores rank observed setups, not future returns. Volume alone cannot identify institutional buying.</small>
       </section>
 
@@ -725,6 +745,7 @@ export default function Home() {
                   <div className="selectorRank">{index + 1}</div>
                   <div className="selectorSymbol">
                     <strong>{item.signal.symbol}</strong>
+                    {comboBadge(item.signal.symbol)}{bv9Badge(item.signal.symbol)}
                     {sectorBadge(item.signal.symbol, item.signal.signal_type)}{patternBadge(item.signal)}{articleBadge(item.signal.symbol, item.signal.signal_time)}
                     <small>{item.signal.metadata?.company_name ?? item.signal.symbol}</small>
                   </div>

@@ -301,3 +301,66 @@ export function dedupeRt<T extends PineRow>(rows: T[]): { row: T; repeats: numbe
     .map(v => ({ ...v, cluster: (perBar.get(v.row.bar_time) ?? 0) >= 5 }))
     .sort((a, b) => Date.parse(b.row.bar_time) - Date.parse(a.row.bar_time));
 }
+
+// ---- COMBO (A+ / A) -------------------------------------------------------------------------
+// Same rules as the "Prime Scanner COMBO" Pine script, BUY only, from today's PT signals + PX / Morning rows:
+//  - A+ = PT BUY + PX BUY (PRIME / S1 / TOP PICK) + Morning BUY (PRIME / S1 / BOTH) on the same stock today.
+//  - A  = PT BUY + PX BUY, both done by the 09:30 candle (Morning has not joined yet).
+// 30-session replay: PT + PX + MM BUY gave +0.45% average close; PT before ~09:35 was clearly better than later.
+export const COMBO_A_BY = 9 * 60 + 30;
+export const COMBO_LATE_PT = 9 * 60 + 35;
+
+export type ComboInfo = {
+  symbol: string; grade: "A+" | "A";
+  ptTime: string; pxTime: string; mmTime: string | null; completedAt: string;
+  px: string; mm: string | null; late: boolean;
+};
+
+const comboKind = (row: PineRow) => {
+  const kind = row.kind.toUpperCase();
+  if (!kind.includes("BUY")) return null;
+  return primeTag(row);
+};
+
+export function buildCombo(rows: PineRow[], pt: PtFull[] = []): Map<string, ComboInfo> {
+  const earliest = (a: string | undefined, b: string) => (a == null || Date.parse(b) < Date.parse(a) ? b : a);
+  const ptAt = new Map<string, string>();
+  for (const s of pt) {
+    if (s.signal_state !== "CONFIRMED" || s.signal_type !== "BUY") continue;
+    const t = s.metadata?.full_result?.timestamp ?? s.signal_time;
+    if (!t) continue;
+    const key = norm(s.symbol);
+    ptAt.set(key, earliest(ptAt.get(key), t));
+  }
+  const px = new Map<string, { t: string; tag: string }>();
+  const mm = new Map<string, { t: string; tag: string }>();
+  for (const row of rows) {
+    if (row.script !== "PXS1" && row.script !== "MORNING") continue;
+    const tag = comboKind(row);
+    if (!tag) continue;
+    const target = row.script === "PXS1" ? px : mm;
+    const key = norm(row.symbol);
+    const prev = target.get(key);
+    if (!prev || Date.parse(row.bar_time) < Date.parse(prev.t)) target.set(key, { t: row.bar_time, tag });
+  }
+  const latest = (...times: string[]) => times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+  const out = new Map<string, ComboInfo>();
+  for (const [symbol, ptTime] of ptAt) {
+    const p = px.get(symbol);
+    if (!p) continue;
+    const m = mm.get(symbol);
+    let grade: "A+" | "A" | null = null;
+    let completedAt = latest(ptTime, p.t);
+    if (m) { grade = "A+"; completedAt = latest(ptTime, p.t, m.t); }
+    else if (istMinutes(completedAt) <= COMBO_A_BY) grade = "A";
+    if (!grade) continue;
+    out.set(symbol, {
+      symbol, grade, ptTime, pxTime: p.t, mmTime: m?.t ?? null, completedAt,
+      px: p.tag, mm: m?.tag ?? null, late: istMinutes(ptTime) > COMBO_LATE_PT,
+    });
+  }
+  return out;
+}
+
+/** Sort key: A+ first, then A, then everything else (stable for the existing ranking). */
+export const comboRank = (info: ComboInfo | undefined) => (info ? (info.grade === "A+" ? 0 : 1) : 2);
