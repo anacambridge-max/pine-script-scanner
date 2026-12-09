@@ -414,7 +414,19 @@ export default function Home() {
       setExportMsg("Excel nahi bana: app se save nahi hua");
     }
   };
-  const cardBuy = frozenTop(allBuys);
+  // TOP BUY card is LOCKED once chosen: among COMBO (A+/A) BUY stocks completed by the 09:30 candle (closes 09:35)
+  // the best-ranked one; if none by then, the earliest to complete afterwards. Later signals never replace it.
+  // Before 09:35 IST it is only the best so far. No A+/A at all: the old rule.
+  const CARD_DECIDE_START = 9 * 60 + 30;
+  const istMin = (iso: string) => { const parts = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false}).formatToParts(new Date(iso)); return (Number(parts.find(p => p.type === "hour")?.value) % 24) * 60 + Number(parts.find(p => p.type === "minute")?.value); };
+  const comboMinutes = (symbol: string) => { const t = comboOf(symbol)?.completedAt; return t ? istMin(t) : Infinity; };
+  const comboBuys = allBuys.filter(item => comboOf(item.signal.symbol));
+  const lockedByCutoff = comboBuys.filter(item => comboMinutes(item.signal.symbol) <= CARD_DECIDE_START);
+  const lockedPick = lockedByCutoff[0]
+    ?? [...comboBuys].sort((a, b) => comboMinutes(a.signal.symbol) - comboMinutes(b.signal.symbol))[0];
+  const cardBuy = lockedPick ?? frozenTop(allBuys);
+  const nowIstMin = (() => { const parts = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false}).formatToParts(new Date()); return (Number(parts.find(p => p.type === "hour")?.value) % 24) * 60 + Number(parts.find(p => p.type === "minute")?.value); })();
+  const cardTentative = !!lockedPick && nowIstMin < 9 * 60 + 35;
   // No PT SELL yet (or PT rows missing): fall back to the best Pine SELL (TOP PICK > PRIME > S1, earliest first).
   const sellRank = (kind: string) => (kind.startsWith("TOP PICK") ? 0 : kind.startsWith("PRIME") ? 1 : 2);
   const pineSell = pineSignals
@@ -425,10 +437,18 @@ export default function Home() {
     tier: `${pineSell.kind} · Pine signal`, reasons: [],
   }) as unknown as typeof selectorRows[number] : undefined);
   // FINAL CONFIRMATION panel: top 3 of the existing BUY ranking (A+/A only), each with a plain checklist.
-  const confirmRows = allBuys.filter(item => comboOf(item.signal.symbol)).slice(0, 3).map(item => {
+  const confirmOrder = lockedPick ? [lockedPick, ...comboBuys.filter(item => item !== lockedPick)] : comboBuys;
+  const confirmRows = confirmOrder.slice(0, 3).map(item => {
     const sg = item.signal; const sym = sg.symbol;
     const info = comboOf(sym)!; const align = alignmentFor(sg);
-    const entry = Number(sg.entry), sl = Number(sg.stop_loss), t1 = Number(sg.target1);
+    let entry = Number(sg.entry), sl = Number(sg.stop_loss), t1 = Number(sg.target1);
+    let slSource = "PT";
+    const ptSlPct = entry ? Math.abs(entry - sl) / entry * 100 : 0;
+    if (ptSlPct > 2.5) { // PT stop too wide: use the PX BUY levels (same stock, usually a tighter stop)
+      const px = pineSignals.filter(r => r.script === "PXS1" && r.symbol === sym && /BUY$/.test(r.kind.toUpperCase()) && r.entry && r.stop_loss)
+        .sort((a, b) => Date.parse(a.bar_time) - Date.parse(b.bar_time))[0];
+      if (px && Math.abs(px.entry! - px.stop_loss!) / px.entry! * 100 < ptSlPct) { entry = px.entry!; sl = px.stop_loss!; t1 = px.target1 ?? t1; slSource = "PX"; }
+    }
     const slPct = entry ? Math.abs(entry - sl) / entry * 100 : 0;
     const ltp = livePrices[sym]?.ltp ?? null;
     const pct = pnlPct("BUY", entry, ltp);
@@ -445,13 +465,13 @@ export default function Home() {
       {label: "News", ok: news, note: "Timely article before the signal"},
       {label: "OI/Pre-mkt", ok: align.count > 0, note: align.labels.join(", ") || "no pre-market/OI/sector match"},
       {label: "Early", ok: early, note: "Combo candle by 09:25 start (best part of the day in the backtest)"},
-      {label: `SL ${fmt(slPct)}%`, ok: slPct <= 2.5, note: "Stoploss distance 2.5% or less"},
+      {label: `SL ${fmt(slPct)}%${slSource === "PX" ? " (PX)" : ""}`, ok: slPct <= 2.5, note: slSource === "PX" ? "PT stop was too wide, PX stop used" : "Stoploss distance 2.5% or less"},
     ];
     const okCount = checks.filter(ch => ch.ok).length;
     const mustHave = info.px && early && slPct <= 2.5 && !pastT1 && !brokeSl;
     const verdict = mustHave && okCount >= 5 ? "BUY" : "WAIT";
     const reason = brokeSl ? "SL toot chuka" : pastT1 ? "T1 ho chuka, naya entry mat lo" : !early ? "late signal, edge kam" : slPct > 2.5 ? "SL bada" : verdict === "BUY" ? "entry zone me" : "confirmation kam";
-    return {symbol: sym, entry, sl, t1, slPct, ltp, pct, checks, okCount, verdict, reason};
+    return {symbol: sym, entry, sl, t1, slPct, ltp, pct: pnlPct("BUY", entry, ltp), checks, okCount, verdict, reason};
   });
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
     .sort((a, b) => (a.tier === "A" ? 0 : 1) - (b.tier === "A" ? 0 : 1) || Date.parse(b.brahmos!.bar_time) - Date.parse(a.brahmos!.bar_time));
@@ -519,7 +539,7 @@ export default function Home() {
           const pct = item ? pnlPct(side, item.signal.entry, livePrices[item.signal.symbol]?.ltp ?? null) : null;
           return (
             <div key={side} className={`topTradeCard ${side.toLowerCase()}${item && isAligned(item.signal.symbol) ? " aligned" : ""}${hot ? " confluenceHot" : ""}`}>
-              <span className="topTradeSide">TOP {side}{item && bv9Badge(item.signal.symbol)}{item && side === "BUY" && comboBadge(item.signal.symbol)}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}</span>
+              <span className="topTradeSide">TOP {side}{item && bv9Badge(item.signal.symbol)}{item && side === "BUY" && comboBadge(item.signal.symbol)}{item && side === "BUY" && cardTentative && <small style={{marginLeft: 8, opacity: .7}} title="09:35 ke baad ye pakka ho jayega">abhi tentative · 09:35 ke baad fix</small>}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}</span>
               {item ? (
                 <>
                   <strong>{item.signal.symbol}</strong>
