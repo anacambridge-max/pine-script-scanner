@@ -424,6 +424,35 @@ export default function Home() {
     signal: {symbol: pineSell.symbol, signal_type: "SELL", signal_state: "CONFIRMED", entry: pineSell.entry, stop_loss: pineSell.stop_loss, target1: pineSell.target1, target2: pineSell.target2, ltp: pineSell.price},
     tier: `${pineSell.kind} · Pine signal`, reasons: [],
   }) as unknown as typeof selectorRows[number] : undefined);
+  // FINAL CONFIRMATION panel: top 3 of the existing BUY ranking (A+/A only), each with a plain checklist.
+  const confirmRows = allBuys.filter(item => comboOf(item.signal.symbol)).slice(0, 3).map(item => {
+    const sg = item.signal; const sym = sg.symbol;
+    const info = comboOf(sym)!; const align = alignmentFor(sg);
+    const entry = Number(sg.entry), sl = Number(sg.stop_loss), t1 = Number(sg.target1);
+    const slPct = entry ? Math.abs(entry - sl) / entry * 100 : 0;
+    const ltp = livePrices[sym]?.ltp ?? null;
+    const pct = pnlPct("BUY", entry, ltp);
+    const early = candleMinutes(sg) <= 9 * 60 + 25;
+    const news = hasArticle(sg) === 0;
+    const stars = confOf(sym)?.stars ?? 0;
+    const pastT1 = ltp != null && t1 && ltp >= t1;
+    const brokeSl = ltp != null && sl && ltp <= sl;
+    const checks = [
+      {label: `PT ${fmt(sg.score, 0)}`, ok: true, note: "PT BUY confirmed"},
+      {label: "PX", ok: !!info.px, note: "PX BUY"},
+      {label: "Morning", ok: !!info.mm, note: "Morning Movers BUY"},
+      {label: stars ? `Brahmos ${"★".repeat(stars)}` : "Brahmos", ok: stars > 0, note: "Brahmos V9 star"},
+      {label: "News", ok: news, note: "Timely article before the signal"},
+      {label: "OI/Pre-mkt", ok: align.count > 0, note: align.labels.join(", ") || "no pre-market/OI/sector match"},
+      {label: "Early", ok: early, note: "Combo candle by 09:25 start (best part of the day in the backtest)"},
+      {label: `SL ${fmt(slPct)}%`, ok: slPct <= 2.5, note: "Stoploss distance 2.5% or less"},
+    ];
+    const okCount = checks.filter(ch => ch.ok).length;
+    const mustHave = info.px && early && slPct <= 2.5 && !pastT1 && !brokeSl;
+    const verdict = mustHave && okCount >= 5 ? "BUY" : "WAIT";
+    const reason = brokeSl ? "SL toot chuka" : pastT1 ? "T1 ho chuka, naya entry mat lo" : !early ? "late signal, edge kam" : slPct > 2.5 ? "SL bada" : verdict === "BUY" ? "entry zone me" : "confirmation kam";
+    return {symbol: sym, entry, sl, t1, slPct, ltp, pct, checks, okCount, verdict, reason};
+  });
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
     .sort((a, b) => (a.tier === "A" ? 0 : 1) - (b.tier === "A" ? 0 : 1) || Date.parse(b.brahmos!.bar_time) - Date.parse(a.brahmos!.bar_time));
   const rtItems = dedupeRt(pineSignals.filter(row => row.script === "RT" && row.kind.toUpperCase().includes("MOVE")));
@@ -732,6 +761,23 @@ export default function Home() {
 
 
 
+
+      <section className="confirmWrap" aria-label="Final buy confirmation">
+        <div className="confirmHead"><div><span className="deskKicker">FINAL CONFIRMATION</span><h2>Yahi BUY karna hai</h2><p>Scanner ke Top BUY me se sabse majboot 3, har ek ke saath confirmation checklist. Ye alag panel hai, neeche ka scanner jaisa hai waisa hi hai.</p></div></div>
+        {confirmRows.length ? confirmRows.map((c, idx) => (
+          <div className={`confirmRow ${c.verdict === "BUY" ? "go" : "wait"}`} key={c.symbol}>
+            <div className="confirmWho">
+              <span className="confirmRank">{idx + 1}</span>
+              <div><strong>{c.symbol}</strong>{comboBadge(c.symbol)}{bv9Badge(c.symbol)}
+                <small>Entry {fmt(c.entry)} · SL {fmt(c.sl)} ({fmt(c.slPct)}%) · T1 {fmt(c.t1)}</small></div>
+            </div>
+            <div className="confirmChecks">{c.checks.map(ch => <span key={ch.label} className={ch.ok ? "ok" : "no"} title={ch.note}>{ch.ok ? "✓" : "✗"} {ch.label}</span>)}</div>
+            <div className="confirmVerdict"><b>{c.verdict === "BUY" ? "BUY" : "WAIT"}</b><small>{c.okCount}/{c.checks.length} · {c.reason}</small>
+              <span className={`ltpTag ${pnlTone(c.pct)}`}>LTP {c.ltp == null ? "—" : fmt(c.ltp)}{c.pct != null && <em>{c.pct > 0 ? " +" : " "}{fmt(c.pct)}%</em>}</span></div>
+          </div>
+        )) : <div className="deskEmpty">Abhi koi A+/A BUY nahi: pehle PT + PX (+ Morning) ka confirmation chahiye.</div>}
+        <div className="deskFoot">Backtest (30 din): combo entry candle 09:25 tak aaye to T1 pehle ~69%, 09:35 ke baad edge nahi. Ye guarantee nahi, sirf checklist hai. 5-min candle close time (IST).</div>
+      </section>
 
       <section className="selectorWrap">
         <div className="selectorHead">
@@ -1109,6 +1155,17 @@ export default function Home() {
         .searchBox { display:flex; align-items:center; gap:8px; width:280px; border:1px solid #223149; background:#0b1320; border-radius:9px; padding:0 11px; color:#63738b; }
         .searchBox span { font-size:18px; } .searchBox input { width:100%; border:0; outline:0; background:transparent; color:#dbe3ef; padding:9px 0; font-size:11px; } .searchBox input::placeholder { color:#53627a; }
         .error { margin-bottom:12px; padding:11px 14px; background:#2a151d; color:#ff9bac; border:1px solid #592733; border-radius:9px; font-size:12px; }
+        .confirmWrap { max-width:1680px; margin:0 auto 12px; border:1px solid #2a4a3a; border-radius:14px; background:rgba(8,20,16,.96); overflow:hidden; }
+        .confirmHead { padding:12px 16px; background:#0f2a1f; } .confirmHead h2 { margin:2px 0 4px; font-size:16px; color:#eafaf1; } .confirmHead p { margin:0; color:#8fb3a0; font-size:11.5px; }
+        .confirmRow { display:grid; grid-template-columns:minmax(240px,1fr) 2fr minmax(180px,.9fr); gap:12px; align-items:center; padding:10px 16px; border-top:1px solid #1d3a2c; }
+        .confirmRow.go { background:rgba(52,211,153,.06); }
+        .confirmWho { display:flex; gap:10px; align-items:center; } .confirmRank { width:24px; height:24px; border-radius:50%; background:#1d3a2c; color:#eafaf1; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:12px; }
+        .confirmWho strong { color:#f0f5fb; font-size:14px; } .confirmWho small { display:block; margin-top:4px; color:#8fb3a0; font-size:11px; }
+        .confirmChecks { display:flex; flex-wrap:wrap; gap:6px; } .confirmChecks span { padding:3px 8px; border-radius:6px; font-size:11px; font-weight:700; }
+        .confirmChecks .ok { background:rgba(52,211,153,.15); color:#34d399; } .confirmChecks .no { background:rgba(248,113,113,.12); color:#f87171; }
+        .confirmVerdict b { display:block; font-size:18px; } .confirmRow.go .confirmVerdict b { color:#34d399; } .confirmRow.wait .confirmVerdict b { color:#fbbf24; }
+        .confirmVerdict small { display:block; color:#8fb3a0; font-size:11px; margin:2px 0; } .confirmVerdict .ltpTag { font-size:11.5px; color:#cfe3d8; } .confirmVerdict .ltpTag.profit em { color:#34d399; font-style:normal; font-weight:800; } .confirmVerdict .ltpTag.loss em { color:#f87171; font-style:normal; font-weight:800; }
+        @media (max-width:900px) { .confirmRow { grid-template-columns:1fr; } }
         .selectorWrap { max-width:1680px; margin:0 auto 12px; overflow:hidden; border:1px solid #1c293b; border-radius:14px; background:rgba(10,17,28,.96); box-shadow:0 12px 32px rgba(0,0,0,.16); }
         .selectorHead { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:13px 16px; border-bottom:1px solid #1b2739; background:linear-gradient(180deg,#101a2a,#0c1421); }
         .selectorHead strong { display:block; color:#e7edf6; font-size:12px; letter-spacing:.8px; }
