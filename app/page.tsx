@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DailyContext, MarketContextRow, MovementEvidence, PatternFilter, sectorSupport, confirmedPatternHint, matchesPatternFilter, latestDailyArticle } from "./lib/market-context";
 import { selectionRules, compareSelections } from "./lib/trade-selection";
 import { buildCommonStockRows } from "./lib/cross-section";
@@ -514,6 +514,41 @@ export default function Home() {
   ];
 
   const sortIcon = (key: SortKey) => sort.key !== key ? "↕" : sort.dir === "asc" ? "↑" : "↓";
+
+  // TELEGRAM (only these three): FINAL BUY (confirmation panel verdict BUY), TOP BUY (locked card, after 09:35) and
+  // ALIGNED confirmations. Sent through the Mac app (window.pywebview.api.telegram), which dedupes per day and sends
+  // with the bot in the app's .env. In a normal browser nothing is sent. Only weekdays 09:15-15:30 IST.
+  const tgSent = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const api = (window as unknown as {pywebview?: {api?: {telegram?: (key: string, text: string) => Promise<{ok: boolean}>}}}).pywebview?.api;
+    if (!api?.telegram) return;
+    const now = new Date();
+    const ist = new Date(now.toLocaleString("en-US", {timeZone: "Asia/Kolkata"}));
+    const minutes = ist.getHours() * 60 + ist.getMinutes();
+    if (ist.getDay() === 0 || ist.getDay() === 6 || minutes < 9 * 60 + 15 || minutes > 15 * 60 + 30) return;
+    const day = new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Kolkata"}).format(now);
+    const send = (key: string, text: string) => {
+      const k = `${day}|${key}`;
+      if (tgSent.current.has(k)) return;
+      tgSent.current.add(k);
+      api.telegram!(k, text).catch(() => tgSent.current.delete(k));
+    };
+    const lvl = (e: number | null | undefined, sl: number | null | undefined, t1: number | null | undefined) =>
+      `Entry ${fmt(e ?? null)} | SL ${fmt(sl ?? null)} | T1 ${fmt(t1 ?? null)}`;
+    for (const c of confirmRows) {
+      if (c.verdict !== "BUY") continue;
+      const grade = comboOf(c.symbol)?.grade ?? "";
+      send(`final|${c.symbol}`, `🟢 FINAL BUY: ${c.symbol} (${grade})\n${lvl(c.entry, c.sl, c.t1)}\nSL ${fmt(c.slPct)}% · ${c.okCount}/${c.checks.length} confirmations\n${c.checks.filter(ch => ch.ok).map(ch => ch.label).join(", ")}`);
+    }
+    if (cardBuy && !cardTentative && lockedPick) {
+      const sg = cardBuy.signal;
+      send(`top|${sg.symbol}`, `⭐ TOP BUY (locked): ${sg.symbol} (${comboOf(sg.symbol)?.grade ?? ""})\n${lvl(sg.entry, sg.stop_loss, sg.target1)}`);
+    }
+    for (const {signal, premarket} of preMarketConfirmedRows) {
+      send(`aligned|${signal.symbol}|${signal.signal_type}`, `${signal.signal_type === "BUY" ? "🟢" : "🔴"} ALIGNED ${signal.signal_type}: ${signal.symbol}\nScore ${fmt(signal.score, 0)} · pre-open ${premarket.movement_direction}\n${lvl(signal.entry, signal.stop_loss, signal.target1)}`);
+    }
+  }, [confirmRows, cardBuy, cardTentative, lockedPick, preMarketConfirmedRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
 
   return (
     <main className="page">

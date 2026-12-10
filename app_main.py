@@ -204,6 +204,30 @@ class ExportApi:
     def __init__(self, dashboard_url: str) -> None:
         self.base = dashboard_url.rstrip("/")
 
+    def telegram(self, key: str, text: str) -> dict:
+        """Send one Telegram message for the dashboard alerts (FINAL BUY / TOP BUY / ALIGNED), once per key per day."""
+        import json
+        try:
+            from worker.telegram import send_text
+            store = APP_HOME / "data" / "telegram_sent.json"
+            today = time.strftime("%Y-%m-%d")
+            try:
+                data = json.loads(store.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+            sent = [k for k in data.get("keys", []) if k.startswith(today)] if data.get("day") == today else []
+            if key in sent:
+                return {"ok": True, "sent": False}
+            if not send_text(str(text)[:3500]):
+                return {"ok": False, "error": "Telegram bot is not configured in .env"}
+            sent.append(key)
+            store.write_text(json.dumps({"day": today, "keys": sent}), encoding="utf-8")
+            print(f"[APP] Telegram sent: {key}")
+            return {"ok": True, "sent": True}
+        except Exception as exc:
+            print(f"[APP] Telegram failed: {exc!r}")
+            return {"ok": False, "error": str(exc)[:200]}
+
     def save_export(self, days: str = "1") -> dict:
         import re
         import requests
