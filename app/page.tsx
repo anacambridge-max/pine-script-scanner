@@ -437,6 +437,8 @@ export default function Home() {
     tier: `${pineSell.kind} · Pine signal`, reasons: [],
   }) as unknown as typeof selectorRows[number] : undefined);
   // FINAL CONFIRMATION panel: top 3 of the existing BUY ranking (A+/A only), each with a plain checklist.
+  const marketOk = breadth.label !== "BROAD DECLINE";
+  const marketBear = breadth.label === "BROAD DECLINE";
   const confirmOrder = lockedPick ? [lockedPick, ...comboBuys.filter(item => item !== lockedPick)] : comboBuys;
   const confirmRows = confirmOrder.slice(0, 3).map(item => {
     const sg = item.signal; const sym = sg.symbol;
@@ -465,12 +467,13 @@ export default function Home() {
       {label: "News", ok: news, note: "Timely article before the signal"},
       {label: "OI/Pre-mkt", ok: align.count > 0, note: align.labels.join(", ") || "no pre-market/OI/sector match"},
       {label: "Early", ok: early, note: "Combo candle by 09:25 start (best part of the day in the backtest)"},
+      {label: `Market ${marketOk ? "ok" : "weak"}`, ok: marketOk, note: `Breadth: ${breadth.label}${breadth.ratio == null ? "" : ` (A:D ${breadth.ratio.toFixed(2)})`}. BUY needs the market not in a broad decline`},
       {label: `SL ${fmt(slPct)}%${slSource === "PX" ? " (PX)" : ""}`, ok: slPct <= 2.5, note: slSource === "PX" ? "PT stop was too wide, PX stop used" : "Stoploss distance 2.5% or less"},
     ];
     const okCount = checks.filter(ch => ch.ok).length;
-    const mustHave = info.px && early && slPct <= 2.5 && !pastT1 && !brokeSl;
+    const mustHave = info.px && early && slPct <= 2.5 && !pastT1 && !brokeSl && marketOk;
     const verdict = mustHave && okCount >= 5 ? "BUY" : "WAIT";
-    const reason = brokeSl ? "SL toot chuka" : pastT1 ? "T1 ho chuka, naya entry mat lo" : !early ? "late signal, edge kam" : slPct > 2.5 ? "SL bada" : verdict === "BUY" ? "entry zone me" : "confirmation kam";
+    const reason = brokeSl ? "SL toot chuka" : !marketOk ? "market kamzor (broad decline)" : pastT1 ? "T1 ho chuka, naya entry mat lo" : !early ? "late signal, edge kam" : slPct > 2.5 ? "SL bada" : verdict === "BUY" ? "entry zone me" : "confirmation kam";
     return {symbol: sym, entry, sl, t1, slPct, ltp, pct: pnlPct("BUY", entry, ltp), checks, okCount, verdict, reason};
   });
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
@@ -514,6 +517,38 @@ export default function Home() {
   ];
 
   const sortIcon = (key: SortKey) => sort.key !== key ? "↕" : sort.dir === "asc" ? "↑" : "↓";
+
+  // SELL side of the confirmation panel: top 3 of the SELL ranking with the mirror checklist. No Telegram for SELL
+  // (the 30-session backtest found no stable edge for PT + PX SELL).
+  const confirmSells = allSells.slice(0, 3).map(item => {
+    const sg = item.signal; const sym = sg.symbol;
+    let entry = Number(sg.entry), sl = Number(sg.stop_loss), t1 = Number(sg.target1);
+    let slSource = "PT";
+    const ptSlPct = entry ? Math.abs(sl - entry) / entry * 100 : 0;
+    const pxRows = pineSignals.filter(r => r.script === "PXS1" && r.symbol === sym && /SELL$/.test(r.kind.toUpperCase()) && r.entry && r.stop_loss)
+      .sort((a, b) => Date.parse(a.bar_time) - Date.parse(b.bar_time));
+    if (ptSlPct > 2.5 && pxRows[0] && Math.abs(pxRows[0].stop_loss! - pxRows[0].entry!) / pxRows[0].entry! * 100 < ptSlPct) {
+      entry = pxRows[0].entry!; sl = pxRows[0].stop_loss!; t1 = pxRows[0].target1 ?? t1; slSource = "PX";
+    }
+    const slPct = entry ? Math.abs(sl - entry) / entry * 100 : 0;
+    const ltp = livePrices[sym]?.ltp ?? null;
+    const pct = pnlPct("SELL", entry, ltp);
+    const early = candleMinutes(sg) <= 9 * 60 + 25;
+    const pastT1 = ltp != null && t1 && ltp <= t1;
+    const brokeSl = ltp != null && sl && ltp >= sl;
+    const sellMarketOk = breadth.label !== "BROAD ADVANCE";
+    const checks = [
+      {label: `PT ${fmt(sg.score, 0)}`, ok: true, note: "PT SELL confirmed"},
+      {label: "PX sell", ok: pxRows.length > 0, note: "PX PRIME/S1 SELL"},
+      {label: "Early", ok: early, note: "SELL candle by 09:25 start"},
+      {label: `Market ${sellMarketOk ? "ok" : "strong"}`, ok: sellMarketOk, note: `Breadth: ${breadth.label}. SELL needs the market not in a broad advance`},
+      {label: `SL ${fmt(slPct)}%${slSource === "PX" ? " (PX)" : ""}`, ok: slPct <= 2.5, note: "Stoploss distance 2.5% or less"},
+    ];
+    const okCount = checks.filter(ch => ch.ok).length;
+    const verdict = pxRows.length > 0 && slPct <= 2.5 && sellMarketOk && !pastT1 && !brokeSl && okCount >= 4 ? "SELL" : "WAIT";
+    const reason = brokeSl ? "SL toot chuka" : pastT1 ? "T1 ho chuka, naya entry mat lo" : !sellMarketOk ? "market strong (broad advance)" : !early ? "late signal" : verdict === "SELL" ? "entry zone me" : "confirmation kam";
+    return {symbol: sym, entry, sl, t1, slPct, ltp, pct, checks, okCount, verdict, reason};
+  });
 
   // TELEGRAM (only these three): FINAL BUY (confirmation panel verdict BUY), TOP BUY (locked card, after 09:35) and
   // ALIGNED confirmations. Sent through the Mac app (window.pywebview.api.telegram), which dedupes per day and sends
@@ -819,6 +854,7 @@ export default function Home() {
 
       <section className="confirmWrap" aria-label="Final buy confirmation">
         <div className="confirmHead"><div><span className="deskKicker">FINAL CONFIRMATION</span><h2>Yahi BUY karna hai</h2><p>Scanner ke Top BUY me se sabse majboot 3, har ek ke saath confirmation checklist. Ye alag panel hai, neeche ka scanner jaisa hai waisa hi hai.</p></div></div>
+        <div className={`confirmTone ${marketBear ? "bear" : breadth.label === "BROAD ADVANCE" ? "bull" : ""}`}>Market: <b>{breadth.label}</b> · {breadth.advances} up / {breadth.declines} down{breadth.ratio == null ? "" : ` (A:D ${breadth.ratio.toFixed(2)})`}{marketBear ? " — BUY par WAIT, SELL side dekho" : ""}</div>
         {confirmRows.length ? confirmRows.map((c, idx) => (
           <div className={`confirmRow ${c.verdict === "BUY" ? "go" : "wait"}`} key={c.symbol}>
             <div className="confirmWho">
@@ -831,7 +867,16 @@ export default function Home() {
               <span className={`ltpTag ${pnlTone(c.pct)}`}>LTP {c.ltp == null ? "—" : fmt(c.ltp)}{c.pct != null && <em>{c.pct > 0 ? " +" : " "}{fmt(c.pct)}%</em>}</span></div>
           </div>
         )) : <div className="deskEmpty">Abhi koi A+/A BUY nahi: pehle PT + PX (+ Morning) ka confirmation chahiye.</div>}
-        <div className="deskFoot">Backtest (30 din): combo entry candle 09:25 tak aaye to T1 pehle ~69%, 09:35 ke baad edge nahi. Ye guarantee nahi, sirf checklist hai. 5-min candle close time (IST).</div>
+        <div className="confirmSellHead">SELL side (top 3)</div>
+        {confirmSells.length ? confirmSells.map((c, idx) => (
+          <div className={`confirmRow ${c.verdict === "SELL" ? "sell" : "wait"}`} key={c.symbol}>
+            <div className="confirmWho"><span className="confirmRank">{idx + 1}</span><div><strong>{c.symbol}</strong><small>Entry {fmt(c.entry)} · SL {fmt(c.sl)} ({fmt(c.slPct)}%) · T1 {fmt(c.t1)}</small></div></div>
+            <div className="confirmChecks">{c.checks.map(ch => <span key={ch.label} className={ch.ok ? "ok" : "no"} title={ch.note}>{ch.ok ? "✓" : "✗"} {ch.label}</span>)}</div>
+            <div className="confirmVerdict"><b>{c.verdict}</b><small>{c.okCount}/{c.checks.length} · {c.reason}</small>
+              <span className={`ltpTag ${pnlTone(c.pct)}`}>LTP {c.ltp == null ? "—" : fmt(c.ltp)}{c.pct != null && <em>{c.pct > 0 ? " +" : " "}{fmt(c.pct)}%</em>}</span></div>
+          </div>
+        )) : <div className="deskEmpty">Abhi koi SELL signal nahi.</div>}
+        <div className="deskFoot">Backtest (30 din): combo entry candle 09:25 tak aaye to T1 pehle ~69%, 09:35 ke baad edge nahi. SELL side ka 30 din me koi pakka edge nahi mila (T1 pehle ~51%), isliye uske liye Telegram nahi. Ye guarantee nahi, sirf checklist hai. 5-min candle close time (IST).</div>
       </section>
 
       <section className="selectorWrap">
@@ -1221,6 +1266,9 @@ export default function Home() {
         .confirmVerdict b { display:block; font-size:18px; } .confirmRow.go .confirmVerdict b { color:#34d399; } .confirmRow.wait .confirmVerdict b { color:#fbbf24; }
         .confirmVerdict small { display:block; color:#8fb3a0; font-size:11px; margin:2px 0; } .confirmVerdict .ltpTag { font-size:11.5px; color:#cfe3d8; } .confirmVerdict .ltpTag.profit em { color:#34d399; font-style:normal; font-weight:800; } .confirmVerdict .ltpTag.loss em { color:#f87171; font-style:normal; font-weight:800; }
         @media (max-width:900px) { .confirmRow { grid-template-columns:1fr; } }
+        .confirmTone { padding:8px 16px; font-size:12px; color:#9cc3ad; background:rgba(255,255,255,.03); border-top:1px solid #1d3a2c; } .confirmTone.bear { color:#fca5a5; background:rgba(248,113,113,.08); } .confirmTone.bull { color:#34d399; }
+        .confirmSellHead { padding:8px 16px; font-size:11px; font-weight:800; letter-spacing:.6px; color:#fca5a5; background:rgba(248,113,113,.06); border-top:1px solid #3a1d1d; }
+        .confirmRow.sell { background:rgba(248,113,113,.07); } .confirmRow.sell .confirmVerdict b { color:#f87171; }
         .selectorWrap { max-width:1680px; margin:0 auto 12px; overflow:hidden; border:1px solid #1c293b; border-radius:14px; background:rgba(10,17,28,.96); box-shadow:0 12px 32px rgba(0,0,0,.16); }
         .selectorHead { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:13px 16px; border-bottom:1px solid #1b2739; background:linear-gradient(180deg,#101a2a,#0c1421); }
         .selectorHead strong { display:block; color:#e7edf6; font-size:12px; letter-spacing:.8px; }
