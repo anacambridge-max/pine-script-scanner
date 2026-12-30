@@ -69,12 +69,13 @@ export function buildSisPanel(rows: PineRow[]) {
     }
   }
   const byTime = (a: SisItem, b: SisItem) => Date.parse(a.barTime) - Date.parse(b.barTime);
-  picks.sort(byTime); swings.sort(byTime);
+  picks.sort(byTime);
+  swings.sort((a, b) => Number(b.sisOk) - Number(a.sisOk) || byTime(a, b));   // bina SIS wale (sabse kamzor) neeche
   nazar.sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
   // One label per symbol for the badges in the other panels: PICK > SWING > SIS.
   const badges = new Map<string, { label: string; tone: SisGrade; side: SisSide }>();
   const put = (it: SisItem, label: string) => { if (!badges.has(it.symbol)) badges.set(it.symbol, { label, tone: it.grade, side: it.side }); };
-  picks.forEach(it => put(it, "SIS PEHLI PASAND"));
+  picks.forEach(it => put(it, it.late ? "SIS PICK LATE" : "SIS PEHLI PASAND"));
   swings.forEach(it => put(it, it.sisOk ? "SWING + SIS" : "SWING"));
   nazar.forEach(it => put(it, "SIS"));
   return { picks, swings, nazar, others, badges };
@@ -89,8 +90,36 @@ export function sisStatus(it: SisItem, ltp: number | null): SisStatus {
   const r = Math.abs(it.entry - it.stop);
   const move = (ltp - it.entry) * dir;
   if ((ltp - it.stop) * dir <= 0) return { text: "SL toot gaya", tone: "bad" };
+  if (it.grade === "PICK" && it.late) return { text: "LATE, mat lo", tone: "bad" };
   if (it.t2 != null && (ltp - it.t2) * dir >= 0) return { text: "2R ho gaya: aadha book karo, baaki trail", tone: "done" };
   if ((ltp - it.t1) * dir >= 0) return { text: "1R ho gaya: SL cost par, trail 1R peeche", tone: "done" };
   if (move > 0.5 * r) return { text: "Entry se aage nikal gaya, chase mat karo", tone: "warn" };
   return { text: it.late ? "Entry zone (late entry, kamzor)" : "Entry zone", tone: it.late ? "warn" : "go" };
+}
+
+export type PaperRow = PineRow & { trade_date: string; outcome_status?: string | null };
+export type PaperTrade = {
+  key: string; day: string; symbol: string; side: SisSide; barTime: string; entry: number | null; stop: number | null;
+  late: boolean; r: number | null; state: "closed" | "open" | "missing";
+};
+
+// Paper record of SIS PEHLI PASAND. The worker writes "paper +0.85R trail|stop|open" in the note.
+// Only 09:30 entries count in the total; an unfinished day (app closed before 15:15) is never counted.
+export function buildPaper(rows: PaperRow[]) {
+  const trades: PaperTrade[] = [];
+  for (const row of rows) {
+    const side = sideOf(row.kind.toUpperCase());
+    if (!side || !row.kind.toUpperCase().startsWith("SIS PICK")) continue;
+    const hit = /paper\s+([+-]\d+(?:\.\d+)?)R\s+(stop|trail|open)/i.exec(row.note ?? "");
+    const closed = !!hit && (hit[2].toLowerCase() !== "open" || row.outcome_status === "FINAL");
+    trades.push({
+      key: `${row.trade_date}|${row.symbol}|${side}`, day: row.trade_date, symbol: row.symbol, side, barTime: row.bar_time,
+      entry: num(row.entry), stop: num(row.stop_loss), late: startMinutes(row.bar_time) > 9 * 60 + 25,
+      r: hit ? Number(hit[1]) : null, state: !hit ? "missing" : closed ? "closed" : "open",
+    });
+  }
+  trades.sort((a, b) => Date.parse(b.barTime) - Date.parse(a.barTime));
+  const done = trades.filter(t => t.state === "closed" && !t.late).map(t => t.r as number);
+  const total = done.reduce((a, b) => a + b, 0);
+  return { trades, count: done.length, wins: done.filter(r => r > 0).length, total, avg: done.length ? total / done.length : null };
 }

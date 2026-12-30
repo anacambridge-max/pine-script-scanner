@@ -18,7 +18,7 @@ from typing import Any, Callable
 import pandas as pd
 import requests
 
-from engine.sis_swing import FIRST_HM, SisConfig, live_events
+from engine.sis_swing import FIRST_HM, SisConfig, live_events, simulate
 
 IST = "Asia/Kolkata"
 RANK_PICK = 20
@@ -47,6 +47,25 @@ def _fetch_v915(key: str, token: str, today: date) -> dict[date, float]:
         except Exception:
             time.sleep(0.8 * (attempt + 1))
     return {}
+
+
+def paper_tag(kind: str, bar_time: Any, entry: float | None, stop: float | None, day: pd.DataFrame, cfg: SisConfig | None = None) -> str:
+    """Result of one SIS PICK with the backtest's own exit (1R -> stop at cost, then trail 1R, close 15:15), as note text.
+
+    "paper +0.85R trail" / "paper -1.06R stop" are closed; "paper +0.40R open" still runs (day end decides). R is after 0.06% cost.
+    """
+    if not kind.startswith("SIS PICK") or not entry or not stop or entry == stop or day.empty:
+        return ""
+    at = [i for i, t in enumerate(pd.to_datetime(day["ts"])) if t == pd.Timestamp(bar_time)]
+    if not at or at[0] >= len(day) - 1:
+        return ""
+    o, h, l, c = (day[k].to_numpy(float) for k in ("open", "high", "low", "close"))
+    if kind.endswith("SELL"):
+        o, h, l, c, entry, stop = -o, -l, -h, -c, -entry, -stop
+    if entry <= stop:
+        return ""
+    r, why, _ = simulate({"o": o, "h": h, "l": l, "c": c}, at[0], entry, stop, cfg or SisConfig())
+    return f"paper {r:+.2f}R {'open' if why == 'eod' else why}"
 
 
 class SisBook:

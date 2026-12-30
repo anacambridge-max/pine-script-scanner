@@ -69,3 +69,16 @@ def test_no_rows_until_rank_is_trustworthy():
         book.update_today(f"K{i}", stock_with_vol(1000 + i), TODAY)
     assert book.rank("K0") is None
     assert book.events_for("K0", stock_with_vol(1000), TODAY, (101.0, 99.0, 101.0, 99.0)) == []
+
+
+def test_paper_tag_matches_backtest_exit():
+    from worker.sis_book import paper_tag
+    ts = pd.date_range("2026-12-31 09:25", periods=4, freq="5min", tz="Asia/Kolkata")
+    d = pd.DataFrame(dict(ts=ts, open=[100, 100, 102, 105], high=[100, 102.5, 106, 105], low=[100, 99.5, 101, 103.5], close=[100, 102, 105, 104]))
+    assert paper_tag("SIS PICK BUY", ts[0].isoformat(), 100, 98, d) == "paper +1.97R trail"
+    m = d.assign(open=200 - d.open, close=200 - d.close, high=200 - d.low, low=200 - d.high)
+    assert paper_tag("SIS PICK SELL", ts[0].isoformat(), 100, 102, m) == "paper +1.97R trail"
+    assert paper_tag("SIS PICK BUY", ts[0].isoformat(), 100, 98, d.iloc[:2]) == "paper +0.97R open"
+    assert paper_tag("SIS PICK BUY", ts[0].isoformat(), 100, 99.6, d).endswith("stop")
+    assert paper_tag("SWING BUY", ts[0].isoformat(), 100, 98, d) == ""
+    assert paper_tag("SIS PICK BUY", ts[0].isoformat(), 100, 98, d.iloc[:1]) == ""

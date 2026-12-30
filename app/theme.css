@@ -132,3 +132,23 @@ html body .page.page.page a:focus-visible, html body .page.page.page button:focu
 }
 html body .page.page.page .confirmWho strong + span { margin-left:8px; }
 html body .page.page.page .confirmChecks .ok { border-color:rgba(52,201,139,.35); }
+
+/* main SIS panel, paper record, weak signals */
+html body .page.page.page .weak { opacity:.5; }
+html body .page.page.page .weak:hover { opacity:1; }
+html body .page.page.page .sisMain { border-color:rgba(227,179,65,.45); margin-bottom:16px; }
+html body .page.page.page .sisRow.pick.weak { background:transparent; box-shadow:none; }
+html body .page.page.page .sisWeak .sisWrap { border:0; border-top:1px solid var(--line); border-radius:0; margin:0; }
+html body .page.page.page .paperStats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; padding:14px 18px; }
+html body .page.page.page .paperStats label { display:block; color:var(--muted); font-size:11.5px; margin-bottom:2px; }
+html body .page.page.page .paperStats b { font-size:20px; font-weight:700; }
+html body .page.page.page .paperList { max-height:300px; overflow:auto; border-top:1px solid var(--line); }
+html body .page.page.page .paperRow { display:grid; grid-template-columns:90px minmax(110px,1.2fr) 52px 50px 1fr 1fr 70px 130px; gap:10px; align-items:center; padding:9px 18px; border-bottom:1px solid var(--line); font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
+html body .page.page.page .paperRow strong { color:var(--text); } html body .page.page.page .paperRow .sisSide { justify-self:start; }
+html body .page.page.page .pos { color:var(--up); } html body .page.page.page .neg { color:var(--down); }
+html body .page.page.page .paperTag, html body .page.page.page .lateTag { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:5px; font-size:11px; font-weight:600; letter-spacing:.02em; vertical-align:middle; background:rgba(227,179,65,.16); color:var(--gold); }
+html body .page.page.page .lateTag { background:var(--panel-2); color:var(--muted); }
+@media (max-width:700px) {
+  html body .page.page.page .paperStats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  html body .page.page.page .paperRow { grid-template-columns:auto 1fr auto auto; }
+}
