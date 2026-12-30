@@ -24,7 +24,9 @@ def opening_candle_evidence(
         return {"status": "PENDING"}
     opening_ts = pd.Timestamp(now).replace(hour=9, minute=15, second=0, microsecond=0)
     if completed_through is None or completed_through < opening_ts:
-        return {"status": "PENDING"}
+        # Started later in the day: nothing was emitted live yet, but the seeded history holds later candles, so 09:15 is complete.
+        if not any(ts > opening_ts and ts.date() == day for ts in bars):
+            return {"status": "PENDING"}
     candle = bars.get(opening_ts)
     if not candle:
         return {"status": "MISSING_OPENING_CANDLE"}

@@ -246,3 +246,20 @@ def hara_at_entry(stock: pd.DataFrame, entry_ts, side: str, pdh: float, pdl: flo
     mirror = side == "SELL"
     hit = hara_buy(_arrays(g.iloc[: i + 1], mirror), -pdl if mirror else pdh, i, cfg or SisConfig())
     return hit is not None and hit <= i
+
+
+def hara_events(stock: pd.DataFrame, today, pdh: float, pdl: float, cfg: SisConfig | None = None) -> list[dict]:
+    """HARA akela (SIS/Swing ke bina), har stock par: DEKHO ke baad pehli HARA candle. ts = us candle ka START."""
+    cfg = cfg or SisConfig()
+    d = prepare(stock)
+    g = d[d["day"] == today].reset_index(drop=True)
+    out: list[dict] = []
+    if g.empty:
+        return out
+    for side, mirror in (("BUY", False), ("SELL", True)):
+        a, level = _arrays(g, mirror), -pdl if mirror else pdh
+        dk = next((k for k in range(len(a["c"])) if a["hm"][k] <= cfg.dekho_start_max and a["c"][k] > level), None)
+        j = hara_buy(a, level, dk, cfg) if dk is not None else None
+        if j is not None:
+            out.append(dict(kind="HARA", side=side, ts=g["ts"].iloc[j], entry=float(g["close"].iloc[j]), note="HARA"))
+    return out

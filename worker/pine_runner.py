@@ -38,6 +38,7 @@ from engine.morning_prime_s1 import run_morning_buy
 from engine.pine_common import IST, DailyContext
 from engine.pxs1_confluence import run_pxs1
 from engine.rest_then_run import RTWatch, rt_daily_state, run_rt
+from engine.sis_swing import hara_events
 from worker.sis_book import SisBook, paper_tag
 from worker.top_paper import top_rows
 
@@ -85,6 +86,8 @@ def _kind_label(event: dict[str, Any]) -> str | None:
         return f"SIS {side}"
     if kind == "SWING":
         return f"SWING {side}"
+    if kind == "HARA":
+        return f"HARA {side}"
     if kind == "SIS_PICK":
         return f"SIS PICK {side}"
     return None
@@ -341,7 +344,8 @@ class PineSignalRunner:
             return []
         levels = (float(daily.high[-1]), float(daily.low[-1]),
                   float(max(daily.high[-1], daily.high[-2])), float(min(daily.low[-1], daily.low[-2])))
-        events = self.sis.events_for(instrument_key, stock, today, levels)
+        events = hara_events(stock, today, levels[0], levels[1])   # needs no volume rank, so it shows for every stock
+        events += self.sis.events_for(instrument_key, stock, today, levels)
         return build_rows("SIS", symbol, events, today)
 
     def prime_sis(self, histories: dict[str, pd.DataFrame], today: date) -> None:

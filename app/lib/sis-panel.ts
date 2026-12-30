@@ -81,7 +81,18 @@ export function buildSisPanel(rows: PineRow[]) {
   picks.forEach(it => put(it, it.late ? "SIS PICK LATE" : "SIS PEHLI PASAND"));
   swings.forEach(it => put(it, it.sisOk ? "SWING + SIS" : "SWING"));
   nazar.forEach(it => put(it, "SIS"));
-  return { picks, swings, nazar, others, badges };
+  // HARA per symbol for the badge everywhere. A HARA row has its candle; older rows only say it was done at the swing entry.
+  const hara = new Map<string, { side: SisSide; at: string | null }[]>();
+  const addHara = (symbol: string, side: SisSide, at: string | null) => {
+    const list = hara.get(symbol) ?? [];
+    if (!list.some(x => x.side === side)) hara.set(symbol, [...list, { side, at }]);
+  };
+  for (const row of mine) {
+    const side = sideOf(row.kind.toUpperCase());
+    if (side && row.kind.toUpperCase().startsWith("HARA")) addHara(row.symbol, side, row.bar_time);
+  }
+  for (const it of [...picks, ...swings]) if (it.hara) addHara(it.symbol, it.side, null);
+  return { picks, swings, nazar, others, badges, hara };
 }
 
 export type SisStatus = { text: string; tone: "go" | "warn" | "bad" | "done" };

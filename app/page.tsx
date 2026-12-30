@@ -81,9 +81,20 @@ export default function Home() {
     const support = sectorSupport(context, direction);
     return <small className={support.bonus ? "sectorSupport supported" : "sectorSupport"} title={context?.sector_observed_at ? `Sector snapshot ${timeFmt(context.sector_observed_at)} IST` : ""}>{support.label}</small>;
   };
+  // Gold NEWS tag: published before the signal. Later headlines are shown too, but muted and marked, because they cannot explain the signal.
   const articleBadge = (symbol: string, cutoff: string | null | undefined) => {
-    const article = latestDailyArticle(contextBySymbol.get(symbol)?.market_evidence.daily_articles, cutoff);
-    return article ? <a className="filingTag" href={article.url} target="_blank" rel="noreferrer" title={article.title + " · " + article.source + " · " + article.kind + " · market context only"}>{article.source.toUpperCase()} · {article.kind === "EARNINGS / RESULTS" ? "RESULTS" : "WATCHLIST"}</a> : null;
+    const evidence = contextBySymbol.get(symbol)?.market_evidence;
+    const article = latestDailyArticle(evidence?.daily_articles, cutoff);
+    if (article) return <a className="filingTag" href={article.url} target="_blank" rel="noreferrer" title={article.title + " · " + article.source + " · " + article.kind + " · market context only"}>NEWS · {article.source.toUpperCase()}{article.kind === "EARNINGS / RESULTS" ? " · RESULTS" : ""}</a>;
+    const limit = Date.parse(cutoff ?? "");
+    const items = [...(evidence?.news ?? []), ...(evidence?.daily_articles ?? [])]
+      .filter(item => Number.isFinite(Date.parse(item.published_at)) && /^https?:/.test(item.url))
+      .sort((a, b) => Date.parse(a.published_at) - Date.parse(b.published_at));
+    const before = items.filter(item => Date.parse(item.published_at) <= limit).pop();
+    const item = before ?? items[0];
+    if (!item || !Number.isFinite(limit)) return null;
+    const at = new Date(item.published_at).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false});
+    return <a className={`filingTag${before ? "" : " after"}`} href={item.url} target="_blank" rel="noreferrer" title={item.title + " · market context only"}>NEWS {at}{before ? "" : " · signal ke baad"}</a>;
   };
   const patternBadge = (signal: Signal) => {
     const hint = confirmedPatternHint(signal, contextBySymbol.get(signal.symbol)?.daily_context);
@@ -500,7 +511,7 @@ export default function Home() {
     const mustHave = info.px && early && slPct <= 2.5 && !pastT1 && !brokeSl && marketOk;
     const verdict = mustHave && okCount >= 5 ? "BUY" : "WAIT";
     const reason = brokeSl ? "SL toot chuka" : !marketOk ? "market kamzor (broad decline)" : pastT1 ? "T1 ho chuka, naya entry mat lo" : !early ? "late signal, edge kam" : slPct > 2.5 ? "SL bada" : verdict === "BUY" ? "entry zone me" : "confirmation kam";
-    return {symbol: sym, entry, sl, t1, slPct, ltp, pct: pnlPct("BUY", entry, ltp), checks, okCount, verdict, reason};
+    return {symbol: sym, signalTime: sg.signal_time, entry, sl, t1, slPct, ltp, pct: pnlPct("BUY", entry, ltp), checks, okCount, verdict, reason};
   });
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
     .sort((a, b) => (a.tier === "A" ? 0 : 1) - (b.tier === "A" ? 0 : 1) || Date.parse(b.brahmos!.bar_time) - Date.parse(a.brahmos!.bar_time));
@@ -517,7 +528,9 @@ export default function Home() {
     if (!b) return null;
     return <span className={`sisBadge ${b.tone.toLowerCase()}`} title="SIS / SWING signal aaj is stock par aaya hai (neeche SIS · SWING panel dekho)">{b.label} {b.side}</span>;
   };
-  const bv9Badge = (symbol: string) => <>{brahmosOnlyBadge(symbol)}{sisBadge(symbol)}</>;
+  const haraBadge = (symbol: string) => sisPanel.hara.get(symbol)?.map(x =>
+    <span className="haraBadge yes" key={x.side} title="HARA: PDH/PDL ke paar, naya high/low, 2x volume, VWAP aur 20 EMA ke sahi taraf. Akela HARA entry nahi hai (9 mahine: BUY -0.03R, SELL -0.02R).">HARA ✓ {x.side}{x.at ? ` ${hmClose(x.at)}` : ""}</span>);
+  const bv9Badge = (symbol: string) => <>{haraBadge(symbol)}{brahmosOnlyBadge(symbol)}{sisBadge(symbol)}</>;
   const brahmosOnlyBadge = (symbol: string) => {
     const c = confOf(symbol);
     if (!onBrahmosList(c)) return null;
@@ -532,8 +545,8 @@ export default function Home() {
     return (
       <div className={`sisRow ${it.grade.toLowerCase()} ${sideCls}${it.late || (it.grade === "SWING" && !it.sisOk) ? " weak" : ""}`} key={`${it.symbol}|${it.side}|${it.grade}`}>
         <div className="sisWho">
-          <div className="sisName"><strong>{it.symbol}</strong><span className={`sisSide ${sideCls}`}>{it.side}</span>{it.grade === "PICK" && !it.late && <span className="sisStar">★ PEHLI PASAND</span>}</div>
-          <div className="sisMeta"><span>{hmClose(it.barTime)}</span><span>Vol rank {it.rank ?? "—"}</span>{it.vol != null && <span>{it.vol.toFixed(1)}× vol</span>}<span className={it.sisOk ? "ok" : "no"}>{it.sisOk ? "SIS ✓" : "SIS ✗"}</span>{it.hara != null && <span className={it.hara ? "ok" : "no"} title="HARA: PDH/PDL ke paar, naya high/low, 2x volume, VWAP aur 20 EMA ke sahi taraf, entry candle tak">{it.hara ? "HARA ✓" : "HARA ✗"}</span>}{it.late && <span className="no" title="Backtest: 09:30 ke baad ki entry kamzor rahi">LATE</span>}</div>
+          <div className="sisName"><strong>{it.symbol}</strong><span className={`sisSide ${sideCls}`}>{it.side}</span>{it.grade === "PICK" && !it.late && <span className="sisStar">★ PEHLI PASAND</span>}{it.hara != null && <span className={`haraBadge ${it.hara ? "yes" : "no"}`} title="HARA entry candle tak ban chuka tha ya nahi">{it.hara ? "HARA ✓" : "HARA ✗"}</span>}{articleBadge(it.symbol, it.barTime)}</div>
+          <div className="sisMeta"><span>{hmClose(it.barTime)}</span><span>Vol rank {it.rank ?? "—"}</span>{it.vol != null && <span>{it.vol.toFixed(1)}× vol</span>}<span className={it.sisOk ? "ok" : "no"}>{it.sisOk ? "SIS ✓" : "SIS ✗"}</span>{it.late && <span className="no" title="Backtest: 09:30 ke baad ki entry kamzor rahi">LATE</span>}</div>
         </div>
         <div className="sisLevels">
           <div><label>ENTRY</label><b>{fmt(it.entry)}</b></div>
@@ -607,7 +620,7 @@ export default function Home() {
     const okCount = checks.filter(ch => ch.ok).length;
     const verdict = pxRows.length > 0 && slPct <= 2.5 && sellMarketOk && !pastT1 && !brokeSl && okCount >= 4 ? "SELL" : "WAIT";
     const reason = brokeSl ? "SL toot chuka" : pastT1 ? "T1 ho chuka, naya entry mat lo" : !sellMarketOk ? "market strong (broad advance)" : !early ? "late signal" : verdict === "SELL" ? "entry zone me" : "confirmation kam";
-    return {symbol: sym, entry, sl, t1, slPct, ltp, pct, checks, okCount, verdict, reason};
+    return {symbol: sym, signalTime: sg.signal_time, entry, sl, t1, slPct, ltp, pct, checks, okCount, verdict, reason};
   });
 
   // TELEGRAM (only these three): FINAL BUY (confirmation panel verdict BUY), TOP BUY (locked card, after 09:35) and
@@ -665,8 +678,8 @@ export default function Home() {
       {(sisPanel.picks.length > 0 || sisPanel.swings.length > 0) && (
         <div className="sisAlert" role="status" aria-label="SIS and swing alerts">
           <span className="sisAlertTitle">SIS · SWING ALERT</span>
-          {sisPanel.picks.map(it => <span className={`sisChip ${it.late ? "swing weak" : "pick"}`} key={`p${it.symbol}${it.side}`}>{it.late ? "" : "★ "}{it.symbol} <em className={it.side.toLowerCase()}>{it.side}</em> <i>{it.late ? "Late pick, mat lo" : "Pehli pasand"} · {hmClose(it.barTime)}</i></span>)}
-          {sisPanel.swings.map(it => <span className={`sisChip swing${it.late || !it.sisOk ? " weak" : ""}`} key={`s${it.symbol}${it.side}`}>{it.symbol} <em className={it.side.toLowerCase()}>{it.side}</em> <i>{it.sisOk ? "Swing + SIS" : "Swing"} · {hmClose(it.barTime)}</i></span>)}
+          {sisPanel.picks.map(it => <span className={`sisChip ${it.late ? "swing weak" : "pick"}`} key={`p${it.symbol}${it.side}`}>{it.late ? "" : "★ "}{it.symbol} <em className={it.side.toLowerCase()}>{it.side}</em> <i>{it.late ? "Late pick, mat lo" : "Pehli pasand"} · {hmClose(it.barTime)}</i>{it.hara && <u>HARA ✓</u>}</span>)}
+          {sisPanel.swings.map(it => <span className={`sisChip swing${it.late || !it.sisOk ? " weak" : ""}`} key={`s${it.symbol}${it.side}`}>{it.symbol} <em className={it.side.toLowerCase()}>{it.side}</em> <i>{it.sisOk ? "Swing + SIS" : "Swing"} · {hmClose(it.barTime)}</i>{it.hara && <u>HARA ✓</u>}</span>)}
         </div>
       )}
 
@@ -705,7 +718,7 @@ export default function Home() {
           const pct = item ? pnlPct(side, item.signal.entry, livePrices[item.signal.symbol]?.ltp ?? null) : null;
           return (
             <div key={side} className={`topTradeCard ${side.toLowerCase()}${item && isAligned(item.signal.symbol) ? " aligned" : ""}${hot ? " confluenceHot" : ""}`}>
-              <span className="topTradeSide">TOP {side}{item && bv9Badge(item.signal.symbol)}{item && side === "BUY" && comboBadge(item.signal.symbol)}{item && side === "BUY" && cardTentative && <small style={{marginLeft: 8, opacity: .7}} title="09:35 ke baad ye pakka ho jayega">abhi tentative · 09:35 ke baad fix</small>}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}</span>
+              <span className="topTradeSide">TOP {side}{item && bv9Badge(item.signal.symbol)}{item && side === "BUY" && comboBadge(item.signal.symbol)}{item && side === "BUY" && cardTentative && <small style={{marginLeft: 8, opacity: .7}} title="09:35 ke baad ye pakka ho jayega">abhi tentative · 09:35 ke baad fix</small>}{item && isAligned(item.signal.symbol) && <span className="alignedBadge">ALIGNED</span>}{item && articleBadge(item.signal.symbol, item.signal.signal_time)}</span>
               {item ? (
                 <>
                   <strong>{item.signal.symbol}</strong>
@@ -907,7 +920,7 @@ export default function Home() {
           <div className={`confirmRow ${c.verdict === "BUY" ? "go" : "wait"}`} key={c.symbol}>
             <div className="confirmWho">
               <span className="confirmRank">{idx + 1}</span>
-              <div><strong>{c.symbol}</strong>{comboBadge(c.symbol)}{bv9Badge(c.symbol)}
+              <div><strong>{c.symbol}</strong>{comboBadge(c.symbol)}{bv9Badge(c.symbol)}{articleBadge(c.symbol, c.signalTime)}
                 <small>Entry {fmt(c.entry)} · SL {fmt(c.sl)} ({fmt(c.slPct)}%) · T1 {fmt(c.t1)}</small></div>
             </div>
             <div className="confirmChecks">{c.checks.map(ch => <span key={ch.label} className={ch.ok ? "ok" : "no"} title={ch.note}>{ch.ok ? "✓" : "✗"} {ch.label}</span>)}</div>
@@ -918,7 +931,7 @@ export default function Home() {
         <div className="confirmSellHead">SELL side (top 3)</div>
         {confirmSells.length ? confirmSells.map((c, idx) => (
           <div className={`confirmRow ${c.verdict === "SELL" ? "sell" : "wait"}`} key={c.symbol}>
-            <div className="confirmWho"><span className="confirmRank">{idx + 1}</span><div><strong>{c.symbol}</strong><small>Entry {fmt(c.entry)} · SL {fmt(c.sl)} ({fmt(c.slPct)}%) · T1 {fmt(c.t1)}</small></div></div>
+            <div className="confirmWho"><span className="confirmRank">{idx + 1}</span><div><strong>{c.symbol}</strong>{bv9Badge(c.symbol)}{articleBadge(c.symbol, c.signalTime)}<small>Entry {fmt(c.entry)} · SL {fmt(c.sl)} ({fmt(c.slPct)}%) · T1 {fmt(c.t1)}</small></div></div>
             <div className="confirmChecks">{c.checks.map(ch => <span key={ch.label} className={ch.ok ? "ok" : "no"} title={ch.note}>{ch.ok ? "✓" : "✗"} {ch.label}</span>)}</div>
             <div className="confirmVerdict"><b>{c.verdict}</b><small>{c.okCount}/{c.checks.length} · {c.reason}</small>
               <span className={`ltpTag ${pnlTone(c.pct)}`}>LTP {c.ltp == null ? "—" : fmt(c.ltp)}{c.pct != null && <em>{c.pct > 0 ? " +" : " "}{fmt(c.pct)}%</em>}</span></div>
@@ -974,7 +987,7 @@ export default function Home() {
                   <div className="selectorRank">{index + 1}</div>
                   <div className="selectorSymbol">
                     <strong>{item.signal.symbol}</strong>
-                    {sectorBadge(item.signal.symbol, item.signal.signal_type)}{patternBadge(item.signal)}{articleBadge(item.signal.symbol, item.signal.signal_time)}
+                    {bv9Badge(item.signal.symbol)}{sectorBadge(item.signal.symbol, item.signal.signal_type)}{patternBadge(item.signal)}{articleBadge(item.signal.symbol, item.signal.signal_time)}
                     <small>{item.signal.metadata?.company_name ?? item.signal.symbol}</small>
                   </div>
                   <div className="selectorReasons"><span className="alignmentChip" title="Clues = matching evidence from pre-market, opening, sector and news/OI. 4 is strongest.">{alignmentFor(item.signal).count}/4 clues</span>{alignmentFor(item.signal).labels.map(label => <span key={label}>{label}</span>)}{item.reasons.filter(reason => !reason.toLowerCase().includes("unavailable")).slice(0, 3).map((reason) => <span key={reason}>{reason}</span>)}{item.reasons.filter(reason => !reason.toLowerCase().includes("unavailable")).length > 3 && <details className="moreReasons"><summary>+{item.reasons.length - 3} more</summary>{item.reasons.slice(3).map((reason) => <span key={reason}>{reason}</span>)}</details>}</div>
@@ -991,7 +1004,7 @@ export default function Home() {
           <div className="breadthCard"><div className="openingContextTitle">MARKET BREADTH <span className={marketBear ? "down" : ""}>{breadth.label}</span></div><div className="breadthNumbers"><b className="up">{breadth.advances}<small>UP</small></b><b>{breadth.unchanged}<small>FLAT</small></b><b className="down">{breadth.declines}<small>DOWN</small></b><b>{breadth.ratio == null ? "—" : fmt(breadth.ratio)}<small>A:D</small></b></div><div className="breadthBar"><i style={{width: breadth.covered ? `${breadth.advances / breadth.covered * 100}%` : "0%"}} /><em style={{width: breadth.covered ? `${breadth.declines / breadth.covered * 100}%` : "0%"}} /></div><small className="openingNote">{breadth.covered}/{breadth.universe || "—"} F&amp;O stocks with today’s quote · partial coverage is marked above</small></div>
           <div className="rotationCard"><div className="openingContextTitle">SECTOR ROTATION <span>{rotatingSectors.length} mapped sectors</span></div>{rotatingSectors.length ? rotatingSectors.slice(0, 5).map((sector, index) => <div className="rotationRow" key={sector.sector}><span>{index + 1}. {sector.sector}</span><b className={sector.change >= 0 ? "up" : "down"}>{sector.change >= 0 ? "+" : ""}{fmt(sector.change)}%</b></div>) : <div className="deskEmpty">Sector quotes are not available yet.</div>}</div>
         </div>
-        <div className="openingColumns">{(["EXPLOSIVE", "STRONG", "SPURT"] as const).map(tier => <div className="openingColumn" key={tier}><div className={`openingColumnTitle ${tier.toLowerCase()}`}>{tier}<span>{openingLeaders.filter(row => row.tier === tier).length}</span></div>{openingLeaders.filter(row => row.tier === tier).map(row => <div className="openingItem" key={row.symbol}><div className="openingItemTop"><strong>{row.symbol}</strong><b className={row.direction === "UP WATCH" ? "up" : "down"}>{row.direction === "UP WATCH" ? "↑" : "↓"} {row.score}</b></div><div className="openingItemTags"><span>{row.volumeMultiple.toFixed(1)}× volume</span><span>{row.direction}</span><span>Gap {row.gapPct >= 0 ? "+" : ""}{fmt(row.gapPct)}%</span></div><p>{row.reasons.slice(1).join(" · ")}</p>{row.sectorLabel && <small className="openingSector">{row.sectorLabel}</small>}{articleBadge(row.symbol, row.openingCloseAt)}{row.direction === "UP WATCH" && comboBadge(row.symbol)}{row.direction === "UP WATCH" && row.gapPct >= 2 && !row.confirmed && !comboOf(row.symbol) && <small className="openingSector" title="PT PDH close-break pe chalta hai: gap 2% se upar khulne par PT / A+ aane ki umeed kam">gap-up: PT/A+ kam aata hai, yahi list dekho</small>}{row.confirmed && <small className="openingConfirmed">5M {row.direction === "UP WATCH" ? "BUY" : "SELL"} CONFIRMED</small>}</div>)}{openingLeaders.every(row => row.tier !== tier) && <div className="deskEmpty">No qualified stocks in this tier.</div>}</div>)}</div>
+        <div className="openingColumns">{(["EXPLOSIVE", "STRONG", "SPURT"] as const).map(tier => <div className="openingColumn" key={tier}><div className={`openingColumnTitle ${tier.toLowerCase()}`}>{tier}<span>{openingLeaders.filter(row => row.tier === tier).length}</span></div>{openingLeaders.filter(row => row.tier === tier).map(row => <div className="openingItem" key={row.symbol}><div className="openingItemTop"><strong>{row.symbol}</strong><b className={row.direction === "UP WATCH" ? "up" : "down"}>{row.direction === "UP WATCH" ? "↑" : "↓"} {row.score}</b></div><div className="openingItemTags"><span>{row.volumeMultiple.toFixed(1)}× volume</span><span>{row.direction}</span><span>Gap {row.gapPct >= 0 ? "+" : ""}{fmt(row.gapPct)}%</span></div><p>{row.reasons.slice(1).join(" · ")}</p>{row.sectorLabel && <small className="openingSector">{row.sectorLabel}</small>}{haraBadge(row.symbol)}{articleBadge(row.symbol, row.openingCloseAt)}{row.direction === "UP WATCH" && comboBadge(row.symbol)}{row.direction === "UP WATCH" && row.gapPct >= 2 && !row.confirmed && !comboOf(row.symbol) && <small className="openingSector" title="PT PDH close-break pe chalta hai: gap 2% se upar khulne par PT / A+ aane ki umeed kam">gap-up: PT/A+ kam aata hai, yahi list dekho</small>}{row.confirmed && <small className="openingConfirmed">5M {row.direction === "UP WATCH" ? "BUY" : "SELL"} CONFIRMED</small>}</div>)}{openingLeaders.every(row => row.tier !== tier) && <div className="deskEmpty">No qualified stocks in this tier.</div>}</div>)}</div>
         <small className="openingNote openingFooter">Minimum: 3× relative opening volume, 35% candle body, directional close near the candle edge and 0.5% move from previous close. Gap-led exception: ≥2% same-direction gap, ≥10× volume, ≥30% body and ≥65% directional close. Scores rank observed setups, not future returns. Volume alone cannot identify institutional buying.</small>
       </section>
 

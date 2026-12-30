@@ -109,3 +109,33 @@ def test_live_hara_equals_backtest_hara():
         assert hara_at_entry(stock, ts, r["side"], prev.high.max(), prev.low.min()) == r["hara"], r
         seen.append(r["hara"])
     assert len(seen) > 15 and any(seen) and not all(seen)
+
+
+def test_standalone_hara_rows_do_not_change_later():
+    import numpy as np
+    from engine.sis_swing import hara_events
+    ts0 = pd.date_range("2026-12-28 09:15", periods=72, freq="5min", tz="Asia/Kolkata")
+    prev = pd.DataFrame(dict(ts=ts0, open=100.0, high=100.5, low=99.5, close=100.0, volume=1000.0))
+    ts1 = pd.date_range("2026-12-29 09:15", periods=8, freq="5min", tz="Asia/Kolkata")
+    c = [101, 101.2, 102.5, 102.4, 102.6, 102.7, 102.8, 103]
+    o = [100.2, 101, 101.2, 102.5, 102.4, 102.6, 102.7, 102.8]
+    day = pd.DataFrame(dict(ts=ts1, open=o, close=c, high=np.maximum(o, c) + .05, low=np.minimum(o, c) - .05, volume=[5000, 900, 4000] + [900] * 5))
+    day.loc[1, "close"] = 100.9                       # 09:20 laal: HARA nahi
+    full = pd.concat([prev, day], ignore_index=True)
+    got = [hara_events(full.iloc[: 72 + n], TODAY, 100.5, 99.5) for n in range(1, 9)]
+    assert got[0] == [] and got[1] == []
+    assert all([(e["side"], e["ts"].strftime("%H:%M"), e["entry"]) for e in x] == [("BUY", "09:25", 102.5)] for x in got[2:])
+    mirror = full.assign(open=200 - full.open, close=200 - full.close, high=200 - full.low, low=200 - full.high)
+    assert [e["side"] for e in hara_events(mirror, TODAY, 100.5, 99.5)] == ["SELL"]
+    assert build_rows("SIS", "X", got[-1], TODAY)[0]["kind"] == "HARA BUY"
+
+
+def test_opening_candle_after_a_late_start():
+    from worker.opening_study import opening_candle_evidence
+    prev = pd.date_range("2026-12-29 09:15", "2026-12-29 15:29", freq="1min", tz="Asia/Kolkata")
+    now = pd.date_range("2026-12-30 09:15", "2026-12-30 15:29", freq="1min", tz="Asia/Kolkata")
+    bars = {t: dict(open=100, high=101, low=99, close=100.5, volume=100) for t in [*prev, *now]}
+    at = pd.Timestamp("2026-12-30 16:20", tz="Asia/Kolkata").to_pydatetime()
+    assert opening_candle_evidence(bars, None, at, 100.0)["status"] == "READY"
+    only_first = {t: b for t, b in bars.items() if t <= now[0]}
+    assert opening_candle_evidence(only_first, None, at.replace(hour=9, minute=16), 100.0)["status"] == "PENDING"
