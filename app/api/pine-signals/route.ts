@@ -5,7 +5,7 @@ export const revalidate = 0;
 
 const columns = [
   "id", "script", "symbol", "kind", "bar_time", "price",
-  "entry", "stop_loss", "target1", "target2", "note",
+  "entry", "stop_loss", "target1", "target2", "note", "first_hit",
 ].join(",");
 
 // Read-only: the dashboard uses the anon key. RLS allows SELECT only.
