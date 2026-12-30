@@ -7,6 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
+import { buildSisPanel, sisStatus, SisItem } from "./lib/sis-panel";
 import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, buildCombo, comboRank, SECTOR_CAP, PineRow, PtFull } from "./lib/confluence";
 
 type HotStock = {
@@ -130,7 +131,8 @@ export default function Home() {
   const [hotError, setHotError] = useState("");
   const [preMarketError, setPreMarketError] = useState("");
   const [health, setHealth] = useState<{status: string; last_run_at: string | null; universe_count: number}>({status: "CHECKING", last_run_at: null, universe_count: 0});
-  const [pineSignals, setPineSignals] = useState<PineRow[]>([]);
+  const [pineSignals, setPineSignals] = useState<PineRow[]>([]);   // every Pine script EXCEPT SIS (existing panels unchanged)
+  const [sisRows, setSisRows] = useState<PineRow[]>([]);
   const [livePrices, setLivePrices] = useState<Record<string, {ltp: number; time: string}>>({});
   const [performance, setPerformance] = useState<{tracked:number; complete:number; pending:number; firstHit:{target:number;stop:number;ambiguous:number;neither:number}; medianReturnPct:Record<string,number|null>; scoreBands:Array<{label:string;sample:number;medianReturn60Pct:number|null}>; sufficientSample:boolean} | null>(null);
 
@@ -210,7 +212,11 @@ export default function Home() {
     try {
       const response = await fetch("/api/pine-signals", { cache: "no-store" });
       const payload = await response.json();
-      if (response.ok) setPineSignals(payload.signals ?? []);
+      if (response.ok) {
+        const all: PineRow[] = payload.signals ?? [];
+        setPineSignals(all.filter(row => row.script !== "SIS"));
+        setSisRows(all.filter(row => row.script === "SIS"));
+      }
     } catch {
       // Keep the last good rows; the panel shows an empty state if nothing ever loads.
     }
@@ -482,10 +488,40 @@ export default function Home() {
   const rtRows = rtItems.map(item => item.row);
   // Brahmos V9 list = stocks with a Brahmos setup (watch) or a Brahmos signal today. ANY signal on one of them is flagged.
   const bv9 = (symbol: string) => onBrahmosList(confOf(symbol));
-  const bv9Badge = (symbol: string) => {
+  const sisPanel = useMemo(() => buildSisPanel(sisRows), [sisRows]);
+  // Highlight for any stock that has a SIS / SWING / SIS PEHLI PASAND signal today (shown next to the symbol everywhere).
+  const sisBadge = (symbol: string) => {
+    const b = sisPanel.badges.get(symbol);
+    if (!b) return null;
+    return <span className={`sisBadge ${b.tone.toLowerCase()}`} title="SIS / SWING signal aaj is stock par aaya hai (neeche SIS · SWING panel dekho)">{b.label} {b.side}</span>;
+  };
+  const bv9Badge = (symbol: string) => <>{brahmosOnlyBadge(symbol)}{sisBadge(symbol)}</>;
+  const brahmosOnlyBadge = (symbol: string) => {
     const c = confOf(symbol);
     if (!onBrahmosList(c)) return null;
     return <span className="brahmosBadge" style={{marginLeft: 8, padding: "2px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, letterSpacing: ".06em", background: "#fb923c", color: "#111827"}} title="Brahmos V9 signal fired today">BRAHMOS V9{c?.stars ? " " + "★".repeat(c.stars) : ""}</span>;
+  };
+  const sisRow = (it: SisItem) => {
+    const ltp = livePrices[it.symbol]?.ltp ?? null;
+    const pct = pnlPct(it.side, it.entry, ltp);
+    const st = sisStatus(it, ltp);
+    const r = it.entry != null && it.stop != null ? Math.abs(it.entry - it.stop) : null;
+    return (
+      <div className={`sisRow ${it.grade.toLowerCase()} ${it.side.toLowerCase()}`} key={`${it.symbol}|${it.side}|${it.grade}`}>
+        <div className="sisWho"><strong>{it.symbol}</strong><span className={`sisSide ${it.side.toLowerCase()}`}>{it.side}</span>
+          <small>{hmClose(it.barTime)} · {it.rank != null ? `vol rank ${it.rank}` : "rank —"}{it.vol != null ? ` · ${it.vol.toFixed(1)}x` : ""}</small></div>
+        <div className="sisLevels">
+          <span>Entry <b>{fmt(it.entry)}</b></span>
+          <span>SL <b>{fmt(it.stop)}</b>{it.risk != null && <em> {it.risk.toFixed(2)}%</em>}</span>
+          <span>1R <b>{fmt(it.t1)}</b></span>
+          <span>2R <b>{fmt(it.t2)}</b></span>
+          {r != null && <span title="1R = entry se stop ki doori">R {fmt(r)}</span>}
+        </div>
+        <div className="sisTags"><span className={it.sisOk ? "ok" : "no"}>{it.sisOk ? "✓ SIS" : "✗ SIS"}</span>{it.late && <span className="no" title="Backtest: 09:30 ke baad ki entry kamzor rahi">LATE</span>}</div>
+        <div className={`sisStatus ${st.tone}`}><b>{st.text}</b>
+          <span className={`ltpTag ${pnlTone(pct)}`}>LTP {ltp == null ? "—" : fmt(ltp)}{pct != null && <em>{pct > 0 ? " +" : " "}{fmt(pct)}%</em>}</span></div>
+      </div>
+    );
   };
   const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false});
 
@@ -601,6 +637,14 @@ export default function Home() {
         <a href="/api/export?days=all" download onClick={e => downloadExcel(e, "all")}>⬇ Sab din</a>
         {exportMsg && <em className="exportMsg">{exportMsg}</em>}
       </div>
+
+      {(sisPanel.picks.length > 0 || sisPanel.swings.length > 0) && (
+        <div className="sisAlert" role="status" aria-label="SIS and swing alerts">
+          <span className="sisAlertTitle">SIS · SWING ALERT</span>
+          {sisPanel.picks.map(it => <span className="sisChip pick" key={`p${it.symbol}${it.side}`}>★ {it.symbol} {it.side} · PEHLI PASAND · {hmClose(it.barTime)}</span>)}
+          {sisPanel.swings.map(it => <span className="sisChip swing" key={`s${it.symbol}${it.side}`}>{it.symbol} {it.side} · SWING{it.sisOk ? " + SIS" : ""} · {hmClose(it.barTime)}</span>)}
+        </div>
+      )}
 
       <section className="topTrades" aria-label="Top confirmed trades">
         {[{side: "BUY", item: cardBuy}, {side: "SELL", item: cardSell}].map(({side, item}) => {
@@ -877,6 +921,16 @@ export default function Home() {
           </div>
         )) : <div className="deskEmpty">Abhi koi SELL signal nahi.</div>}
         <div className="deskFoot">Backtest (30 din): combo entry candle 09:25 tak aaye to T1 pehle ~69%, 09:35 ke baad edge nahi. SELL side ka 30 din me koi pakka edge nahi mila (T1 pehle ~51%), isliye uske liye Telegram nahi. Ye guarantee nahi, sirf checklist hai. 5-min candle close time (IST).</div>
+      </section>
+
+      <section className="sisWrap" aria-label="SIS and swing signals">
+        <div className="confirmHead"><div><span className="deskKicker">SIS · SWING</span><h2>SIS PEHLI PASAND</h2><p>SIS (9:25) + Swing entry + volume rank 1–20. Backtest (Oct–Dec 2026): 49 trades, avg +0.25R, 09:30 entry wale +0.38R. Pehle paper trade.</p></div></div>
+        {sisPanel.picks.length ? sisPanel.picks.map(sisRow) : <div className="deskEmpty">Abhi koi PEHLI PASAND nahi. Shart: SIS + Swing entry + volume rank 1–20 (BUY ya SELL).</div>}
+        <div className="sisSubHead swing">SWING signals (video wale rules) <small>9:15 mazboot candle · agli chhoti candle · dono kal ke high ke upar · dono ka high toota = entry. Bina SIS/rank ke backtest me kamzor (−0.08R): sirf dekhne ke liye.</small></div>
+        {sisPanel.swings.length ? sisPanel.swings.map(sisRow) : <div className="deskEmpty">Abhi koi aur Swing entry nahi.</div>}
+        <div className="sisSubHead nazar">SIRF NAZAR <small>SIS + volume rank 1–20, par Swing entry abhi nahi aayi. Entry nahi, bas dekhte raho.</small></div>
+        <div className="sisNazar">{sisPanel.nazar.length ? sisPanel.nazar.map(it => <span className={`sisChip nazar ${it.side.toLowerCase()}`} key={`n${it.symbol}${it.side}`}>{it.symbol} {it.side} · rank {it.rank ?? "—"}{it.vol != null ? ` · ${it.vol.toFixed(1)}x` : ""}</span>) : <span className="deskEmpty">Abhi koi nahi.</span>}</div>
+        <div className="deskFoot">Exit (aapka rule): shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Video ka tareeka: 1:2 par aadha becho, baaki 5 EMA ke neeche band + low toote to exit. Dono me SL se zyada loss gap/tezi me ho sakta hai. Ye guarantee nahi, candle close time (IST).{sisPanel.others.length > 0 && ` · ${sisPanel.others.length} aur SIS (rank 20 ke baad) chhupaye hain.`}</div>
       </section>
 
       <section className="selectorWrap">
@@ -1269,6 +1323,30 @@ export default function Home() {
         .confirmTone { padding:8px 16px; font-size:12px; color:#9cc3ad; background:rgba(255,255,255,.03); border-top:1px solid #1d3a2c; } .confirmTone.bear { color:#fca5a5; background:rgba(248,113,113,.08); } .confirmTone.bull { color:#34d399; }
         .confirmSellHead { padding:8px 16px; font-size:11px; font-weight:800; letter-spacing:.6px; color:#fca5a5; background:rgba(248,113,113,.06); border-top:1px solid #3a1d1d; }
         .confirmRow.sell { background:rgba(248,113,113,.07); } .confirmRow.sell .confirmVerdict b { color:#f87171; }
+        .sisAlert { max-width:1680px; margin:0 auto 12px; padding:10px 14px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; border:2px solid #facc15; border-radius:12px; background:linear-gradient(90deg, rgba(250,204,21,.16), rgba(8,20,16,.95)); box-shadow:0 0 18px rgba(250,204,21,.25); }
+        .sisAlertTitle { font-size:12px; font-weight:900; letter-spacing:.12em; color:#facc15; margin-right:6px; }
+        .sisChip { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:.02em; }
+        .sisChip.pick { background:#facc15; color:#111827; animation: sisPulse 1.6s ease-in-out infinite; }
+        .sisChip.swing { background:#22d3ee; color:#06222b; }
+        .sisChip.nazar { background:rgba(167,139,250,.18); color:#c4b5fd; border:1px solid #7c6cf0; }
+        .sisChip.nazar.sell { background:rgba(248,113,113,.14); color:#fca5a5; border-color:#b94a4a; }
+        @keyframes sisPulse { 0%,100% { box-shadow:0 0 0 0 rgba(250,204,21,.7); } 50% { box-shadow:0 0 0 7px rgba(250,204,21,0); } }
+        .sisBadge { margin-left:8px; padding:2px 7px; border-radius:6px; font-size:10px; font-weight:900; letter-spacing:.06em; white-space:nowrap; }
+        .sisBadge.pick { background:#facc15; color:#111827; box-shadow:0 0 10px rgba(250,204,21,.8); }
+        .sisBadge.swing { background:#22d3ee; color:#06222b; }
+        .sisBadge.nazar, .sisBadge.sis { background:#a78bfa; color:#1e1b4b; }
+        .sisWrap { max-width:1680px; margin:0 auto 12px; border:2px solid #b8962e; border-radius:14px; background:rgba(22,18,6,.94); overflow:hidden; }
+        .sisSubHead { padding:8px 16px; font-size:11px; font-weight:800; letter-spacing:.6px; border-top:1px solid #3a3210; } .sisSubHead small { margin-left:10px; font-weight:500; letter-spacing:0; opacity:.75; }
+        .sisSubHead.swing { color:#67e8f9; background:rgba(34,211,238,.06); } .sisSubHead.nazar { color:#c4b5fd; background:rgba(167,139,250,.06); }
+        .sisRow { display:grid; grid-template-columns: 1.1fr 2fr .7fr 1.6fr; gap:12px; align-items:center; padding:10px 16px; border-top:1px solid #3a3210; }
+        .sisRow.pick { background:rgba(250,204,21,.09); }
+        .sisWho strong { font-size:15px; } .sisWho small { display:block; opacity:.7; margin-top:2px; }
+        .sisSide { margin-left:8px; padding:1px 6px; border-radius:5px; font-size:10px; font-weight:900; } .sisSide.buy { background:#16a34a; color:#fff; } .sisSide.sell { background:#dc2626; color:#fff; }
+        .sisLevels { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; opacity:.95; } .sisLevels em { opacity:.7; font-style:normal; }
+        .sisTags { display:flex; gap:6px; flex-wrap:wrap; font-size:11px; font-weight:800; } .sisTags .ok { color:#34d399; } .sisTags .no { color:#f87171; }
+        .sisStatus b { display:block; font-size:12px; } .sisStatus.go b { color:#34d399; } .sisStatus.warn b { color:#fbbf24; } .sisStatus.bad b { color:#f87171; } .sisStatus.done b { color:#67e8f9; }
+        .sisNazar { display:flex; flex-wrap:wrap; gap:8px; padding:10px 16px; }
+        @media (max-width: 900px) { .sisRow { grid-template-columns: 1fr; } }
         .selectorWrap { max-width:1680px; margin:0 auto 12px; overflow:hidden; border:1px solid #1c293b; border-radius:14px; background:rgba(10,17,28,.96); box-shadow:0 12px 32px rgba(0,0,0,.16); }
         .selectorHead { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:13px 16px; border-bottom:1px solid #1b2739; background:linear-gradient(180deg,#101a2a,#0c1421); }
         .selectorHead strong { display:block; color:#e7edf6; font-size:12px; letter-spacing:.8px; }

@@ -1,0 +1,62 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const Module = require('node:module');
+const ts = require('typescript');
+
+function load(file) {
+  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+  const m = new Module(file, module);
+  m.paths = Module._nodeModulePaths(process.cwd());
+  m._compile(code, file);
+  return m.exports;
+}
+const { buildSisPanel, parseSisNote, sisStatus } = load('app/lib/sis-panel.ts');
+
+const row = (id, symbol, kind, time, note, entry = 100, stop = 99, t1 = 101, t2 = 102) =>
+  ({ id, script: 'SIS', symbol, kind, bar_time: time, price: entry, entry, stop_loss: stop, target1: t1, target2: t2, note });
+// 09:25 IST start = 03:55Z, 09:30 IST start = 04:00Z, 09:20 IST = 03:50Z
+const E1 = '2026-12-30T03:55:00Z', E2 = '2026-12-30T04:00:00Z', S = '2026-12-30T03:50:00Z';
+
+test('note parser reads rank, volume, risk and SIS flag', () => {
+  assert.deepEqual(parseSisNote('rank 7 · vol 4.2x · SIS ✓ · risk 1.20%'), { rank: 7, vol: 4.2, risk: 1.2, sisOk: true });
+  assert.equal(parseSisNote(null).rank, null);
+});
+
+test('pick, swing and nazar groups; pick wins the badge', () => {
+  const rows = [
+    row(1, 'JIOFIN', 'SIS BUY', S, 'rank 3 · vol 5.0x'),
+    row(2, 'JIOFIN', 'SWING BUY', E1, 'rank 3 · vol 5.0x · SIS ✓ · risk 1.00%'),
+    row(3, 'JIOFIN', 'SIS PICK BUY', E1, 'rank 3 · vol 5.0x · SIS ✓ · risk 1.00%'),
+    row(4, 'DMART', 'SWING BUY', E2, 'rank 40 · vol 2.0x · SIS ✗ · risk 1.50%'),
+    row(5, 'CUPID', 'SIS SELL', S, 'rank 5 · vol 6.0x'),
+    row(6, 'OLDIE', 'SIS BUY', S, 'rank 90 · vol 1.2x'),
+    { ...row(7, 'INFY', 'PRIME BUY', E1, null), script: 'PXS1' },
+  ];
+  const p = buildSisPanel(rows);
+  assert.deepEqual(p.picks.map(i => i.symbol), ['JIOFIN']);
+  assert.equal(p.picks[0].late, false);
+  assert.deepEqual(p.swings.map(i => [i.symbol, i.sisOk, i.late]), [['DMART', false, true]]);
+  assert.deepEqual(p.nazar.map(i => i.symbol), ['CUPID']);
+  assert.deepEqual(p.others.map(i => i.symbol), ['OLDIE']);
+  assert.equal(p.badges.get('JIOFIN').label, 'SIS PEHLI PASAND');
+  assert.equal(p.badges.get('DMART').label, 'SWING');
+  assert.equal(p.badges.get('CUPID').label, 'SIS');
+  assert.equal(p.badges.has('INFY'), false);
+});
+
+test('status follows the price for BUY and SELL', () => {
+  const buy = { side: 'BUY', entry: 100, stop: 99, t1: 101, t2: 102, late: false };
+  assert.equal(sisStatus(buy, 100.2).tone, 'go');
+  assert.equal(sisStatus(buy, 100.8).tone, 'warn');
+  assert.match(sisStatus(buy, 101.2).text, /1R/);
+  assert.match(sisStatus(buy, 102.5).text, /2R/);
+  assert.equal(sisStatus(buy, 98.9).tone, 'bad');
+  const sell = { side: 'SELL', entry: 100, stop: 101, t1: 99, t2: 98, late: true };
+  assert.equal(sisStatus(sell, 99.8).tone, 'warn');   // late entry
+  assert.equal(sisStatus(sell, 101.1).tone, 'bad');
+  assert.match(sisStatus(sell, 98.9).text, /1R/);
+  assert.equal(sisStatus(buy, null).tone, 'warn');
+});

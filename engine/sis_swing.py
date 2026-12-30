@@ -194,3 +194,38 @@ def run_symbol(df5: pd.DataFrame, cfg: SisConfig | None = None, report_from=None
                              small_broke_first=sw["small_broke_first"], hara=bool(eff is not None and eff <= bi),
                              r=r_net, exit=why))
     return rows
+
+
+def live_events(today: pd.DataFrame, pdh: float, pdl: float, h2: float, l2: float,
+                cfg: SisConfig | None = None) -> list[dict]:
+    """Aaj tak ki candles se SIS (nishaan) aur SWING (entry) events, BUY + SELL.
+
+    `today` = aaj ki 5m candles (ts, open, high, low, close, volume). Levels pichhle din ke hain
+    (pdh/pdl = kal ka high/low, h2/l2 = pichhle 2 din ka). Har event ka ts = signal candle ka START time.
+    Swing event me stop, t1 (1R), t2 (2R), risk_pct, first (0/1/2) aur sis (bool) hote hain.
+    """
+    cfg = cfg or SisConfig()
+    g = today.copy()
+    g["hm"] = g["ts"].dt.hour * 60 + g["ts"].dt.minute
+    g = g[(g["hm"] >= FIRST_HM) & (g["hm"] <= LAST_START_HM)].sort_values("ts").reset_index(drop=True)
+    if len(g) < 2:
+        return []
+    events: list[dict] = []
+    for side, mirror in (("BUY", False), ("SELL", True)):
+        sgn = -1.0 if mirror else 1.0
+        a = dict(o=g["open"].to_numpy(float), h=g["high"].to_numpy(float), l=g["low"].to_numpy(float),
+                 c=g["close"].to_numpy(float), hm=g["hm"].to_numpy(int))
+        if mirror:
+            a.update(o=-a["o"], h=-g["low"].to_numpy(float), l=-g["high"].to_numpy(float), c=-a["c"])
+        lvl_p, lvl_2 = (-pdl, -l2) if mirror else (pdh, h2)
+        is_sis = sis_buy(a, lvl_p, cfg)
+        if is_sis:
+            events.append(dict(kind="SIS", side=side, ts=g["ts"].iloc[1], entry=sgn * a["c"][1]))
+        sw = swing_buy(a, lvl_p, lvl_2, cfg)
+        if sw:
+            r = sw["entry"] - sw["stop"]
+            events.append(dict(kind="SWING", side=side, ts=g["ts"].iloc[sw["entry_idx"]], entry=sgn * sw["entry"],
+                               stop=sgn * sw["stop"], t1=sgn * (sw["entry"] + r), t2=sgn * (sw["entry"] + 2 * r),
+                               risk_pct=sw["risk"] * 100, first=sw["first"], sis=is_sis,
+                               small_broke_first=sw["small_broke_first"]))
+    return events

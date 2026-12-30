@@ -38,6 +38,7 @@ from engine.morning_prime_s1 import run_morning_buy
 from engine.pine_common import IST, DailyContext
 from engine.pxs1_confluence import run_pxs1
 from engine.rest_then_run import RTWatch, rt_daily_state, run_rt
+from worker.sis_book import SisBook
 
 NIFTY_KEY = "NSE_INDEX|Nifty 50"
 NIFTY_CACHE_SECONDS = 240
@@ -79,6 +80,12 @@ def _kind_label(event: dict[str, Any]) -> str | None:
         return f"BRAHMOS {side}"
     if kind == "RT_MOVE":
         return f"RT MOVE {side}"
+    if kind == "SIS":
+        return f"SIS {side}"
+    if kind == "SWING":
+        return f"SWING {side}"
+    if kind == "SIS_PICK":
+        return f"SIS PICK {side}"
     return None
 
 
@@ -148,6 +155,7 @@ class PineSignalRunner:
         self._written: set[tuple] = set()
         self._written_day: date | None = None
         self._nifty_busy = False
+        self.sis = SisBook()
         # Supabase writes run on their own thread so a slow network never blocks the feed.
         self._queue: queue.Queue = queue.Queue(maxsize=5000)
         threading.Thread(target=self._writer, daemon=True, name="pine-writer").start()
@@ -156,7 +164,16 @@ class PineSignalRunner:
         while True:
             rows = self._queue.get()
             try:
-                self.store.upsert_pine_signals(rows)
+                try:
+                    self.store.upsert_pine_signals(rows)
+                except Exception:
+                    plain = [r for r in rows if r.get("script") != "SIS"]
+                    if len(plain) == len(rows):
+                        raise
+                    # SIS rows are rejected until supabase/migrations/20261230_pine_sis.sql is applied; keep the rest flowing
+                    print("[SIS] SIS rows rejected (run supabase/migrations/20261230_pine_sis.sql); writing the other rows")
+                    if plain:
+                        self.store.upsert_pine_signals(plain)
             except Exception as exc:
                 print(f"[PINE] write failed, will retry on next candle: {exc!r}")
                 for row in rows:
@@ -203,6 +220,9 @@ class PineSignalRunner:
                       f"NIFTY roc20={self._nifty_roc:.2f}")
                 self.daily = contexts
                 self._daily_day = today
+                self.sis.requested_day = today
+                threading.Thread(target=self.sis.load_history, args=(list(contexts.keys()), self.access_token, today),
+                                 daemon=True, name="sis-history").start()
                 print(f"[PINE] daily context ready for {len(contexts)} instruments")
             except Exception as exc:
                 print(f"[PINE] daily history failed: {exc!r}")
@@ -308,7 +328,32 @@ class PineSignalRunner:
             rows.extend(build_rows(script, symbol, events, today))
         rows.extend(build_rows("RT", symbol, run_rt(stock, self.rt.get(instrument_key)), today))
         rows.extend(build_rows("BRAHMOS", symbol, run_brahmos(stock, self.brahmos.get(instrument_key), self._nifty_roc), today))
+        try:  # SIS / SWING must never break the other scripts
+            rows.extend(self._sis_rows(symbol, instrument_key, stock, daily, today))
+        except Exception as exc:
+            print(f"[SIS] failed for {symbol}: {exc!r}")
         return rows, stock
+
+    def _sis_rows(self, symbol: str, instrument_key: str, stock: pd.DataFrame, daily: Any, today: date) -> list[dict[str, Any]]:
+        dates = list(daily.dates)
+        if len(dates) < 2 or dates[-1] >= today:
+            return []
+        levels = (float(daily.high[-1]), float(daily.low[-1]),
+                  float(max(daily.high[-1], daily.high[-2])), float(min(daily.low[-1], daily.low[-2])))
+        events = self.sis.events_for(instrument_key, stock, today, levels)
+        return build_rows("SIS", symbol, events, today)
+
+    def prime_sis(self, histories: dict[str, pd.DataFrame], today: date) -> None:
+        """Volume ratio of every stock first, so ranks are complete before any SIS row is written (backfill)."""
+        for key, one_minute in histories.items():
+            if one_minute is None or one_minute.empty:
+                continue
+            try:
+                stock = self._five_min(one_minute, today)
+                if stock is not None:
+                    self.sis.update_today(key, stock, today)
+            except Exception as exc:
+                print(f"[SIS] prime failed for {key}: {exc!r}")
 
     def _five_min(self, one_minute: pd.DataFrame, today: date) -> pd.DataFrame | None:
         """Completed 5m candles (12-day warm-up window) shaped for the Pine ports, or None if today has none."""
@@ -376,6 +421,10 @@ class PineSignalRunner:
             print("[PINE] backfill skipped: daily context not ready")
             return 0
         self._fetch_nifty(today)
+        wait_until = time.time() + 120
+        while self.sis.requested_day == today and self.sis.loaded_day != today and time.time() < wait_until:
+            time.sleep(2)
+        self.prime_sis(histories, today)
         total = 0
         symbols = self.symbol_map or {}
         for key, one_minute in histories.items():
