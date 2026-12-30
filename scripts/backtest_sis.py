@@ -1,6 +1,6 @@
 """SIS + SWING + HARA backtest on the NSE F&O stocks (Upstox 5m candles, cached on disk).
 
-    python scripts/backtest_sis.py                       -> 1 Dec 2025 se aaj tak, summary + CSV (~/Downloads)
+    python scripts/backtest_sis.py                       -> 1 Oct 2026 se aaj tak, summary + CSV (~/Downloads)
     python scripts/backtest_sis.py --date 2026-12-30     -> us din ke SIS / SWING signals + volume rank
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ def stats(x: pd.DataFrame) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--from", dest="from_", default="2025-12-01")
+    ap.add_argument("--from", dest="from_", default="2026-10-01")
     ap.add_argument("--date", default="")
     ap.add_argument("--symbols", default="")
     ap.add_argument("--out", default=os.path.expanduser("~/Downloads/sis-backtest-trades.csv"))
