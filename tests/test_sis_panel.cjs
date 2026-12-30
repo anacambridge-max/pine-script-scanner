@@ -116,3 +116,15 @@ test('TOP BUY and TOP SELL have their own totals, first pick of the day only', (
   assert.equal(out.trades.find(t => t.symbol === 'GONE').state, 'skipped');
   assert.equal(out.trades.some(t => t.symbol === 'OTHER'), false);
 });
+
+test('HARA map: own rows with time, swing entries without, once per side', () => {
+  const p = buildSisPanel([
+    row(1, 'CUPID', 'HARA SELL', E1, 'HARA'), row(2, 'DMART', 'SWING BUY', E1, 'rank 54 · SIS ✗ · HARA ✓ · risk 1.00%'),
+    row(3, 'DMART', 'HARA BUY', S, 'HARA'), row(4, 'TRENT', 'SWING BUY', E1, 'rank 9 · HARA ✓'), row(5, 'NAM', 'SWING BUY', E1, 'rank 9 · HARA ✗'),
+  ]);
+  assert.deepEqual(p.hara.get('CUPID'), [{ side: 'SELL', at: E1 }]);
+  assert.deepEqual(p.hara.get('DMART'), [{ side: 'BUY', at: S }]);
+  assert.deepEqual(p.hara.get('TRENT'), [{ side: 'BUY', at: null }]);
+  assert.equal(p.hara.has('NAM'), false);
+  assert.equal(p.others.length + p.nazar.length + p.picks.length, 0);
+});

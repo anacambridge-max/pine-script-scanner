@@ -154,8 +154,10 @@ html body .page.page.page .lateTag { background:var(--panel-2); color:var(--mute
 }
 
 /* article link: rendered by a helper, so the scoped rule never reached it */
-html body .page.page.page a.filingTag { display:inline-block; width:fit-content; margin:5px 6px 0 0; padding:2px 8px; border:1px solid var(--line-2); border-radius:5px; background:var(--panel-2); color:var(--info) !important; font-size:11px !important; font-weight:600 !important; letter-spacing:.02em; line-height:1.5; text-decoration:none; }
-html body .page.page.page a.filingTag:hover { border-color:var(--info); background:var(--panel-2); color:var(--info) !important; }
+html body .page.page.page a.filingTag { display:inline-block; width:fit-content; margin:3px 6px 0 0; padding:2px 8px; border:1px solid var(--gold); border-radius:5px; background:rgba(227,179,65,.16); color:var(--gold) !important; font-size:11px !important; font-weight:700 !important; letter-spacing:.02em; line-height:1.4; text-decoration:none; white-space:nowrap; vertical-align:middle; }
+html body .page.page.page a.filingTag:hover { background:rgba(227,179,65,.28); color:var(--gold) !important; }
+html body .page.page.page a.filingTag.after { border-color:var(--line-2); background:transparent; color:var(--muted) !important; font-weight:600 !important; }
+html body .page.page.page .topTradeSide a.filingTag, html body .page.page.page .confirmWho a.filingTag { margin:0 0 0 8px; }
 html body .page.page.page .openingContextTitle span.down { color:var(--down); }
 /* badges under the symbol start at the left edge */
 html body .page.page.page .selectorSymbol strong { display:block; margin-bottom:3px; }
@@ -177,3 +179,12 @@ html body .page.page.page .paperSum span:last-child { color:var(--muted); font-s
   html body .page.page.page .paperHead span:last-child, html body .page.page.page .paperSum span:last-child { display:none; }
   html body .page.page.page .paperRow { grid-template-columns:auto auto 1fr auto; }
 }
+
+/* HARA: solid green when done, outline when not */
+html body .page.page.page .haraBadge { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:5px; font-size:11px; font-weight:700; letter-spacing:.02em; line-height:1.4; white-space:nowrap; vertical-align:middle; }
+html body .page.page.page .haraBadge.yes { background:var(--up); color:#06130d; }
+html body .page.page.page .haraBadge.no { border:1px solid var(--line-2); color:var(--muted); padding:1px 7px; }
+html body .page.page.page .sisName .haraBadge { margin-left:0; } html body .page.page.page .sisName a.filingTag { margin:0; }
+html body .page.page.page .selectorSymbol .haraBadge, html body .page.page.page .openingItem .haraBadge { margin:3px 6px 0 0; }
+html body .page.page.page .sisChip u { margin-left:6px; padding:1px 6px; border-radius:4px; background:var(--up); color:#06130d; font-size:11px; font-weight:700; text-decoration:none; }
+html body .page.page.page .paperRow strong i.pos { padding:1px 6px; border-radius:4px; background:var(--up); color:#06130d; }
