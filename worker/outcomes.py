@@ -55,12 +55,17 @@ def observe_outcome(signal: dict[str, Any], candles: list[dict[str, Any]], now: 
             continue
         if high < low or close <= 0:
             continue
-        if outcome["first_hit"] is None and start < confirmed + timedelta(minutes=60):
-            target_hit = high >= target if side == 1 else low <= target
-            stop_hit = low <= stop if side == 1 else high >= stop
-            if target_hit or stop_hit:
-                outcome["first_hit"] = "AMBIGUOUS" if target_hit and stop_hit else "TARGET" if target_hit else "STOP"
+        target_hit = high >= target if side == 1 else low <= target
+        stop_hit = low <= stop if side == 1 else high >= stop
+        if target_hit or stop_hit:
+            hit = "AMBIGUOUS" if target_hit and stop_hit else "TARGET" if target_hit else "STOP"
+            if outcome["first_hit"] is None and start < confirmed + timedelta(minutes=60):
+                outcome["first_hit"] = hit
                 outcome["first_hit_at"] = end.isoformat()
+            # Whole session: the dashboard must not offer a trade again after its stop or target was touched.
+            if outcome.get("day_hit") is None and start.date() == confirmed.date():
+                outcome["day_hit"] = hit
+                outcome["day_hit_at"] = end.isoformat()
         for horizon in HORIZONS:
             key = str(horizon)
             if key not in outcome["prices"] and end >= confirmed + timedelta(minutes=horizon):
@@ -72,6 +77,20 @@ def observe_outcome(signal: dict[str, Any], candles: list[dict[str, Any]], now: 
                 outcome["last_observed_at"] = end.isoformat()
     outcome["status"] = "COMPLETE" if all(str(h) in outcome["prices"] for h in HORIZONS) else "PENDING"
     return outcome if outcome != original else None
+
+
+def finished(outcome: dict[str, Any], now: datetime | None = None) -> bool:
+    """No more candles needed: 15/30/60 minute marks are done and the stop/target question is settled for the day."""
+    if outcome.get("status") != "COMPLETE":
+        return False
+    if outcome.get("day_hit"):
+        return True
+    try:
+        confirmed = datetime.fromisoformat(outcome["confirmed_at"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    now = now or datetime.now(confirmed.tzinfo)
+    return now >= confirmed.replace(hour=15, minute=32, second=0, microsecond=0)
 
 
 def new_outcome(confirmed_at: datetime, candle_start_at: str) -> dict[str, Any]:
@@ -91,7 +110,7 @@ class OutcomeMonitor:
 
     def register(self, row: dict[str, Any]) -> None:
         outcome = (row.get("metadata") or {}).get("outcome") or {}
-        if outcome.get("version") != 1 or outcome.get("status") == "COMPLETE":
+        if outcome.get("version") != 1 or finished(outcome):
             return
         if not row.get("instrument_key") or not row.get("id"):
             return
@@ -121,11 +140,14 @@ class OutcomeMonitor:
             candles = list(self.feed._bars.get(row["instrument_key"], {}).values())
             changed = observe_outcome(row, candles)
             if changed is None:
+                if finished(row["metadata"]["outcome"]):
+                    with self.lock:
+                        self.pending.pop(signal_id, None)
                 continue
             self.store.update_signal_outcome(signal_id, changed)
             row["metadata"]["outcome"] = changed
             updated += 1
-            if changed["status"] == "COMPLETE":
+            if finished(changed):
                 with self.lock:
                     self.pending.pop(signal_id, None)
         return updated

@@ -56,7 +56,7 @@ export function buildSisPanel(rows: PineRow[]) {
       symbol, side, grade,
       rank: info.rank ?? sisInfo.rank, vol: info.vol ?? sisInfo.vol, risk: info.risk, sisOk: info.sisOk || !!g.sis,
       barTime: row.bar_time, entry: num(row.entry), stop: num(row.stop_loss), t1: num(row.target1), t2: num(row.target2),
-      firstHit: (row as PineRow & { first_hit?: string | null }).first_hit ?? null,
+      firstHit: row.first_hit ?? null,
       late: grade === "PICK" || grade === "SWING" ? startMinutes(row.bar_time) > 9 * 60 + 25 : false,
     };
   };

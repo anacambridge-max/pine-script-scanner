@@ -7,6 +7,7 @@ export type PineRow = {
   id: number; script: "PXS1" | "MORNING" | "BRAHMOS" | "RT" | "SIS"; symbol: string; kind: string; bar_time: string;
   price: number | null; entry: number | null; stop_loss: number | null; target1: number | null;
   target2: number | null; note: string | null;
+  first_hit?: string | null;   // T1 | SL | AMBIGUOUS | NONE, measured by the worker
 };
 export type PtSignal = { symbol: string; signal_type: string; signal_state: string | null };
 
