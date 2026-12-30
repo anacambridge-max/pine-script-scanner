@@ -58,3 +58,23 @@ def test_r_costs_and_report():
     out = be.add_context(df, {f"S{k}": "A" if k < 4 else "B" for k in range(8)}, sec, pd.Series(60.0, ix), pd.Series(.2, ix))
     text = be.report(out, "T")
     assert "PAKKA" in text and "nahi" in text and "2026-10 2026-11 2026-12" in text
+
+
+def test_combo_uses_the_later_signal():
+    a, b = pd.Timestamp("2026-10-05 09:15", tz=IST), pd.Timestamp("2026-10-05 09:25", tz=IST)
+    k = dict(day="2026-10-05", side="BUY")
+    df = pd.DataFrame([
+        dict(k, symbol="LATEPX", script="PT", ts=a, r=1.0), dict(k, symbol="LATEPX", script="PXS1", ts=b, r=-1.0),
+        dict(k, symbol="LATEPT", script="PXS1", ts=a, r=1.0), dict(k, symbol="LATEPT", script="PT", ts=b, r=-0.5),
+        dict(k, symbol="SAME", script="PXS1", ts=a, r=9.0), dict(k, symbol="SAME", script="PT", ts=a, r=0.3),
+        dict(k, symbol="ONLYPT", script="PT", ts=a, r=5.0)])
+    got = be.combo_frame(df).set_index("symbol")["r"].to_dict()
+    assert got == {"LATEPX": -1.0, "LATEPT": -0.5, "SAME": 0.3}
+
+
+def test_missing_sector_filled_from_members():
+    ix = pd.date_range("2026-10-05 09:15", periods=1, freq="5min", tz=IST)
+    ch = {"A": pd.Series([1.0], ix)}
+    t = pd.DataFrame({"X": [1.0], "Y": [2.0], "Z": [3.0], "Q": [9.0]}, ix)
+    assert be.fill_sectors(ch, t, {"X": "B", "Y": "B", "Z": "B", "Q": "C"}) == ["B"]
+    assert ch["B"].iloc[0] == 2.0
