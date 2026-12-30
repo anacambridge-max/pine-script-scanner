@@ -139,3 +139,18 @@ def test_opening_candle_after_a_late_start():
     assert opening_candle_evidence(bars, None, at, 100.0)["status"] == "READY"
     only_first = {t: b for t, b in bars.items() if t <= now[0]}
     assert opening_candle_evidence(only_first, None, at.replace(hour=9, minute=16), 100.0)["status"] == "PENDING"
+
+
+def test_hara_that_breaks_down_is_marked():
+    import numpy as np
+    from engine.sis_swing import hara_events
+    ts0 = pd.date_range("2026-12-28 09:15", periods=72, freq="5min", tz="Asia/Kolkata")
+    prev = pd.DataFrame(dict(ts=ts0, open=100.0, high=100.5, low=99.5, close=100.0, volume=1000.0))
+    c = [101, 102, 102.3, 100.8, 100.7, 103]
+    o = [100.6, 101, 102, 102.3, 100.8, 100.7]
+    ts1 = pd.date_range("2026-12-29 09:15", periods=6, freq="5min", tz="Asia/Kolkata")
+    day = pd.DataFrame(dict(ts=ts1, open=o, close=c, high=np.maximum(o, c) + .02, low=np.minimum(o, c) - .02, volume=[5000, 5000, 900, 900, 900, 900]))
+    full = pd.concat([prev, day], ignore_index=True)
+    note = lambda n: hara_events(full.iloc[: 72 + n], TODAY, 100.5, 99.5)[0]["note"]
+    assert note(3) == "HARA" and note(4) == "HARA"            # one close beyond VWAP is not enough
+    assert note(5) == "HARA · toota 09:40" and note(6) == "HARA · toota 09:40"

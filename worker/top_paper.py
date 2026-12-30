@@ -5,8 +5,10 @@ Same ranking as the cards, but only with what was known at the decision time:
             No combo by then: best score among PT signals of the 09:15 / 09:20 candles.
   TOP SELL  09:25 (09:20 candle closed): best score among PT signals of the 09:15 / 09:20 candles.
 Entry is the price at that moment (close of the decision candle), not the older price printed on the card. SL and T1 are
-the card's. If SL or T1 was already touched before that, there is no trade ("skip"). Stop first when one candle has both.
-Rows go to `pine_signals` as script SIS, kind "TOP BUY" / "TOP SELL", result in the note ("paper +0.90R t1").
+the card's. If SL or T1 was already touched before that, there is no trade ("skip").
+Exit is the SIS one: at 1R the stop moves to cost, then trails 1R behind the best price, 15:15 at the latest. Closing
+everything at T1 cut the rare big days short (CUPID, 30 Dec 2026); over Apr-Dec 2026 both exits averaged about the same.
+Rows go to `pine_signals` as script SIS, kind "TOP BUY" / "TOP SELL", result in the note ("paper +0.90R trail").
 """
 from __future__ import annotations
 
@@ -14,6 +16,8 @@ from datetime import date
 from typing import Any
 
 import pandas as pd
+
+from engine.sis_swing import SisConfig, simulate
 
 IST = "Asia/Kolkata"
 COST = 0.0006
@@ -67,7 +71,7 @@ def choose(side: str, signals: list[dict[str, Any]], pine_rows: list[dict[str, A
 
 
 def result(side: str, pick: dict[str, Any], day: pd.DataFrame) -> dict[str, Any] | None:
-    """Entry at the decision candle's close, then T1 / SL / 15:15. None while that candle is not there yet."""
+    """Entry at the decision candle's close, then SL / trail / 15:15. None while that candle is not there yet."""
     mins = [_minutes(_ist(t)) for t in day["ts"]]
     if DECISION[side] not in mins:
         return None
@@ -80,14 +84,15 @@ def result(side: str, pick: dict[str, Any], day: pd.DataFrame) -> dict[str, Any]
     before = [k for k in range(i + 1) if mins[k] > pick["at"]]
     if entry <= stop or entry >= t1 or any(l[k] <= stop or h[k] >= t1 for k in before):
         return {**out, "note": "paper +0.00R skip"}
-    risk = entry - stop
-    fee = COST * abs(entry) / risk
-    for k in range(i + 1, len(c)):
-        if l[k] <= stop:
-            return {**out, "note": f"paper {(min(stop, o[k]) - entry) / risk - fee:+.2f}R stop"}
-        if h[k] >= t1:
-            return {**out, "note": f"paper {(t1 - entry) / risk - fee:+.2f}R t1"}
-    return {**out, "note": f"paper {(c[-1] - entry) / risk - fee:+.2f}R open"}
+    if i == len(c) - 1:
+        return None
+    r, why, _ = simulate({"o": o, "h": h, "l": l, "c": c}, i, entry, stop, SisConfig(cost=COST))
+    return {**out, "note": f"paper {r:+.2f}R {'open' if why == 'eod' else why}"}
+
+
+def hara_known(side: str, symbol: str, pine_rows: list[dict[str, Any]]) -> bool:
+    return any(r["symbol"] == symbol and str(r["kind"]).upper() == f"HARA {side}" and _minutes(_ist(r["bar_time"])) <= DECISION[side]
+               for r in pine_rows)
 
 
 def top_rows(today: date, now: pd.Timestamp, signals: list[dict[str, Any]], pine_rows: list[dict[str, Any]],
@@ -104,6 +109,7 @@ def top_rows(today: date, now: pd.Timestamp, signals: list[dict[str, Any]], pine
         if res is None:
             continue
         head = f"score {pick['score']:.1f}" + (f" · {pick['grade']}" if pick["grade"] else "")
+        head += f" · HARA {'✓' if hara_known(side, pick['symbol'], pine_rows) else '✗'}"
         rows.append({"trade_date": today.isoformat(), "script": "SIS", "symbol": pick["symbol"], "kind": f"TOP {side}",
                      "bar_time": _ist(res["ts"]).isoformat(), "price": res["entry"], "entry": res["entry"],
                      "stop_loss": pick["stop"], "target1": pick["t1"], "target2": None, "note": f"{head} · {res['note']}"})

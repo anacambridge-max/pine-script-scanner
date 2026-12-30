@@ -249,7 +249,8 @@ def hara_at_entry(stock: pd.DataFrame, entry_ts, side: str, pdh: float, pdl: flo
 
 
 def hara_events(stock: pd.DataFrame, today, pdh: float, pdl: float, cfg: SisConfig | None = None) -> list[dict]:
-    """HARA akela (SIS/Swing ke bina), har stock par: DEKHO ke baad pehli HARA candle. ts = us candle ka START."""
+    """HARA akela (SIS/Swing ke bina), har stock par: DEKHO ke baad pehli HARA candle. ts = us candle ka START.
+    Baad me THANDA hua to note me "toota HH:MM" (candle close time)."""
     cfg = cfg or SisConfig()
     d = prepare(stock)
     g = d[d["day"] == today].reset_index(drop=True)
@@ -260,6 +261,14 @@ def hara_events(stock: pd.DataFrame, today, pdh: float, pdl: float, cfg: SisConf
         a, level = _arrays(g, mirror), -pdl if mirror else pdh
         dk = next((k for k in range(len(a["c"])) if a["hm"][k] <= cfg.dekho_start_max and a["c"][k] > level), None)
         j = hara_buy(a, level, dk, cfg) if dk is not None else None
-        if j is not None:
-            out.append(dict(kind="HARA", side=side, ts=g["ts"].iloc[j], entry=float(g["close"].iloc[j]), note="HARA"))
+        if j is None:
+            continue
+        note, below = "HARA", 0
+        for k in range(j + 1, len(a["c"])):       # THANDA: do candle VWAP ke paar band, ya DEKHO candle tooti
+            below = below + 1 if a["c"][k] < a["vwap"][k] else 0
+            if below >= 2 or a["c"][k] < a["l"][dk]:
+                end = int(a["hm"][k]) + 5
+                note = f"HARA · toota {end // 60:02d}:{end % 60:02d}"
+                break
+        out.append(dict(kind="HARA", side=side, ts=g["ts"].iloc[j], entry=float(g["close"].iloc[j]), note=note))
     return out
