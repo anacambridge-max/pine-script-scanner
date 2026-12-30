@@ -45,6 +45,22 @@ class OutcomeTests(unittest.TestCase):
         self.assertNotIn("15", sparse["prices"])
         self.assertEqual(sparse["status"], "PENDING")
 
+    def test_day_hit_is_recorded_after_the_60_minute_window(self):
+        from worker.outcomes import finished
+        base = self.confirmed.replace(second=0)
+        calm = [{"timestamp": base + timedelta(minutes=i), "high": 101, "low": 99, "close": 101} for i in range(1, 62)]
+        noon = self.confirmed + timedelta(minutes=62)
+        first = observe_outcome(self.signal, calm, now=noon)
+        self.assertEqual(first["status"], "COMPLETE")
+        self.assertFalse(finished(first, noon))
+        self.assertTrue(finished(first, self.confirmed.replace(hour=15, minute=33)))
+        self.signal["metadata"]["outcome"] = first
+        late = {"timestamp": base + timedelta(minutes=150), "high": 100, "low": 97, "close": 100}
+        changed = observe_outcome(self.signal, calm + [late], now=base + timedelta(minutes=152))
+        self.assertEqual(changed["day_hit"], "STOP")
+        self.assertIsNone(changed["first_hit"])        # the 60-minute statistic keeps its meaning
+        self.assertTrue(finished(changed, base + timedelta(minutes=152)))
+
 
 if __name__ == "__main__":
     unittest.main()

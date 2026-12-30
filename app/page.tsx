@@ -7,6 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
+import { byScore, levelState } from "./lib/level-hit";
 import { buildPaper, buildSisPanel, sisStatus, PaperRow, SisItem } from "./lib/sis-panel";
 import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, buildCombo, comboRank, SECTOR_CAP, PineRow, PtFull } from "./lib/confluence";
 
@@ -43,7 +44,7 @@ type Signal = {
   vwap_status: string | null; rvol: number | null; volume_grade: string | null;
   breakout_level: number | null; fo_confirmation: string | null;
   is_active: boolean | null; signal_time: string | null; last_updated: string | null;
-  metadata?: { timeframe?: string; company_name?: string; sector?: string; sector_change_percent?: number; sector_rank?: number; sector_rank_type?: string; score_breakdown?: Record<string, unknown>; outcome?: {version?:number}; daily_context?: DailyContext; movement_evidence?: MovementEvidence; opening_candle?: {is_opening?: boolean}; full_result?: {timestamp?: string; body_ratio?: number; close_location?: number; range_expansion?: number} };
+  metadata?: { timeframe?: string; company_name?: string; sector?: string; sector_change_percent?: number; sector_rank?: number; sector_rank_type?: string; score_breakdown?: Record<string, unknown>; outcome?: {version?:number; first_hit?: string | null; day_hit?: string | null}; daily_context?: DailyContext; movement_evidence?: MovementEvidence; opening_candle?: {is_opening?: boolean}; full_result?: {timestamp?: string; body_ratio?: number; close_location?: number; range_expansion?: number} };
 };
 
 // Profit/loss of a signal against its entry. SELL gains when the price falls.
@@ -391,13 +392,13 @@ export default function Home() {
 
   const compareAlignedSelections = (a: typeof selectorRows[number], b: typeof selectorRows[number]) =>
     alignmentFor(b.signal).count - alignmentFor(a.signal).count || compareSelections(a, b);
-  // COMBO A+ first, then A, then the existing ranking (clues, candle quality, SL, volume) inside each group.
+  // COMBO A+ first, then A, then the PT score. News and clues (then candle quality, SL, volume) only break equal scores.
   // News/article stocks: a stock with a timely article (Moneycontrol/Upstox) that also has a signal goes above
   // same-grade stocks without one (the article must be published before the signal, same rule as the badge).
   const hasArticle = (signal: Signal) => latestDailyArticle(contextBySymbol.get(signal.symbol)?.market_evidence.daily_articles, signal.signal_time) ? 0 : 1;
   const allBuys = selectorRows.filter(x => x.signal.signal_type === "BUY")
-    .sort((a, b) => comboRank(comboOf(a.signal.symbol)) - comboRank(comboOf(b.signal.symbol)) || hasArticle(a.signal) - hasArticle(b.signal) || compareAlignedSelections(a, b));
-  const allSells = selectorRows.filter(x => x.signal.signal_type === "SELL").sort((a, b) => hasArticle(a.signal) - hasArticle(b.signal) || compareAlignedSelections(a, b));
+    .sort((a, b) => comboRank(comboOf(a.signal.symbol)) - comboRank(comboOf(b.signal.symbol)) || byScore(a, b) || hasArticle(a.signal) - hasArticle(b.signal) || compareAlignedSelections(a, b));
+  const allSells = selectorRows.filter(x => x.signal.signal_type === "SELL").sort((a, b) => byScore(a, b) || hasArticle(a.signal) - hasArticle(b.signal) || compareAlignedSelections(a, b));
   const topBuys = allBuys.slice(0, 10);
   // The Confirmed Signals table shows only strong scores (85 and above).
   const tableRows = filtered.filter(signal => Number(signal.score ?? 0) >= 85);
@@ -464,16 +465,18 @@ export default function Home() {
   const marketOk = breadth.label !== "BROAD DECLINE";
   const marketBear = breadth.label === "BROAD DECLINE";
   const confirmOrder = lockedPick ? [lockedPick, ...comboBuys.filter(item => item !== lockedPick)] : comboBuys;
+  const ptHit = (signal: Signal) => signal.metadata?.outcome?.day_hit ?? signal.metadata?.outcome?.first_hit;
   const confirmRows = confirmOrder.slice(0, 3).map(item => {
     const sg = item.signal; const sym = sg.symbol;
     const info = comboOf(sym)!; const align = alignmentFor(sg);
     let entry = Number(sg.entry), sl = Number(sg.stop_loss), t1 = Number(sg.target1);
     let slSource = "PT";
+    let pxHit: string | null | undefined;
     const ptSlPct = entry ? Math.abs(entry - sl) / entry * 100 : 0;
     if (ptSlPct > 2.5) { // PT stop too wide: use the PX BUY levels (same stock, usually a tighter stop)
       const px = pineSignals.filter(r => r.script === "PXS1" && r.symbol === sym && /BUY$/.test(r.kind.toUpperCase()) && r.entry && r.stop_loss)
         .sort((a, b) => Date.parse(a.bar_time) - Date.parse(b.bar_time))[0];
-      if (px && Math.abs(px.entry! - px.stop_loss!) / px.entry! * 100 < ptSlPct) { entry = px.entry!; sl = px.stop_loss!; t1 = px.target1 ?? t1; slSource = "PX"; }
+      if (px && Math.abs(px.entry! - px.stop_loss!) / px.entry! * 100 < ptSlPct) { entry = px.entry!; sl = px.stop_loss!; t1 = px.target1 ?? t1; slSource = "PX"; pxHit = px.first_hit; }
     }
     const slPct = entry ? Math.abs(entry - sl) / entry * 100 : 0;
     const ltp = livePrices[sym]?.ltp ?? null;
@@ -481,8 +484,7 @@ export default function Home() {
     const early = candleMinutes(sg) <= 9 * 60 + 25;
     const news = hasArticle(sg) === 0;
     const stars = confOf(sym)?.stars ?? 0;
-    const pastT1 = ltp != null && t1 && ltp >= t1;
-    const brokeSl = ltp != null && sl && ltp <= sl;
+    const { brokeSl, pastT1 } = levelState("BUY", ltp, sl, t1, slSource === "PX" ? pxHit : ptHit(sg));
     const checks = [
       {label: `PT ${fmt(sg.score, 0)}`, ok: true, note: "PT BUY confirmed"},
       {label: "PX", ok: !!info.px, note: "PX BUY"},
@@ -593,8 +595,7 @@ export default function Home() {
     const ltp = livePrices[sym]?.ltp ?? null;
     const pct = pnlPct("SELL", entry, ltp);
     const early = candleMinutes(sg) <= 9 * 60 + 25;
-    const pastT1 = ltp != null && t1 && ltp <= t1;
-    const brokeSl = ltp != null && sl && ltp >= sl;
+    const { brokeSl, pastT1 } = levelState("SELL", ltp, sl, t1, slSource === "PX" ? pxRows[0]?.first_hit : ptHit(sg));
     const sellMarketOk = breadth.label !== "BROAD ADVANCE";
     const checks = [
       {label: `PT ${fmt(sg.score, 0)}`, ok: true, note: "PT SELL confirmed"},
@@ -934,9 +935,9 @@ export default function Home() {
         <div className="selectorHead">
           <div>
             <strong>INTRADAY TRADE SELECTOR</strong>
-            <span>Up to 10 per side from matching confirmed signals · matched clues first, then setup quality · verify current chart before entry. CLEAN SETUP = strong candle (body ≥65%, close ≥80%), SL ≤2%, RVOL ≥2×. REVIEW SETUP = any other case, check the chart first.</span>
+            <span>Up to 10 per side from matching confirmed signals · A+/A combo first, then score · verify current chart before entry. CLEAN SETUP = strong candle (body ≥65%, close ≥80%), SL ≤2%, RVOL ≥2×. REVIEW SETUP = any other case, check the chart first.</span>
           </div>
-          <div className="selectorNote">Priority: A+/A combo → news/article stock → pre-market/opening/sector/news-OI matches → candle quality → SL distance → volume</div>
+          <div className="selectorNote">Kram: A+/A combo (sirf BUY) → score → barabar score par: khabar → clues → candle quality → SL ki doori → volume</div>
         </div>
 
         <div className="selectorGrid">
