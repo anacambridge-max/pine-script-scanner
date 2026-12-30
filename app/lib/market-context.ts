@@ -32,7 +32,7 @@ export function confirmedPatternHint(signal: {signal_state?: string | null; sign
   const qualified = signal.signal_state === "CONFIRMED" && (context?.compression || alignedTrend && (oi || news.length > 0)) && beyondRange && (signal.rvol ?? 0) >= 2 && body != null && body >= .5 && body <= 1 && location != null && location >= .65 && location <= 1;
   const supporting = [oi, news.length > 0 ? "Fresh aligned news at confirmation" : null].filter(Boolean) as string[];
   return {labels, label: qualified ? buy ? "Potential Top Gainer" : "Potential Top Loser" : null,
-    supporting, reason: qualified ? `Prior-session ${labels.join(" / ") || context?.trend} · confirmed PD${buy ? "H" : "L"} close-break · strong 3M candle · RVOL ${signal.rvol}×${supporting.length ? " · " + supporting.join(" · ") : ""}. Conditional watch, not a probability estimate.` : null};
+    supporting, reason: qualified ? `Prior-session ${labels.join(" / ") || context?.trend} · confirmed PD${buy ? "H" : "L"} close-break · strong 5M candle · RVOL ${signal.rvol}×${supporting.length ? " · " + supporting.join(" · ") : ""}. Conditional watch, not a probability estimate.` : null};
 }
 export function matchesPatternFilter(signal: Parameters<typeof confirmedPatternHint>[0], daily: DailyContext | undefined, filter: PatternFilter) {
   if (filter === "ALL") return true;
