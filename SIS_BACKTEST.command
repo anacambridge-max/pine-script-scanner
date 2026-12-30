@@ -1,6 +1,6 @@
 #!/bin/bash
-# Double-click: SIS + SWING + HARA ka 1 Dec 2025 se aaj tak ka backtest (F&O stocks) + aaj ke SIS/Swing signals.
-# Pehli baar 224 stocks ka 5-min data download hota hai (10-20 min), phir saved rehta hai.
+# Double-click: SIS + SWING + HARA ka 1 Oct 2026 se aaj tak ka backtest (F&O stocks) + aaj ke SIS/Swing signals.
+# Pehli baar 224 stocks ka 5-min data download hota hai (3-5 min), phir saved rehta hai.
 cd "$(dirname "$0")"
 if [ ! -f ".env" ]; then
   echo ".env file nahi mili."
