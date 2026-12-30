@@ -41,9 +41,11 @@ def test_entry_is_the_price_at_the_decision():
     up = frame([FLAT, FLAT, FLAT, (100, 101, 100, 101), (101, 102.5, 100.8, 102)])
     r = result("BUY", pick, up)
     assert r["entry"] == 101 and r["ts"].strftime("%H:%M") == "09:30"
-    assert r["note"] == "paper +0.31R open"                        # 3 points of risk, day ends 1 point up
+    assert r["note"] == "T1 half · paper +0.31R open"                        # 3 points of risk, day ends 1 point up
     run = frame([FLAT, FLAT, FLAT, FLAT, (100, 102.5, 99.5, 102), (102, 110, 101, 109), (109, 109, 107, 108)])
-    assert result("BUY", pick, run)["note"] == "paper +3.97R trail"  # not cut at T1 = 102: best 110, trail 108
+    assert result("BUY", pick, run)["note"] == "T1 half · paper +2.47R open"   # half at 102 (1R), half at 108 (4R)
+    back = frame([FLAT, FLAT, FLAT, FLAT, (100, 102.5, 99.5, 102), (102, 103, 99, 99), (99, 110, 99, 110)])
+    assert result("BUY", pick, back)["note"] == "T1 half · paper +0.47R cost"  # second half out at cost, the later rally does not count
     both = frame([FLAT, FLAT, FLAT, FLAT, (100, 103, 97, 100)])
     assert result("BUY", pick, both)["note"] == "paper -1.03R stop"
     assert result("BUY", pick, frame([FLAT] * 3)) is None
@@ -55,7 +57,7 @@ def test_entry_is_the_price_at_the_decision():
 
 def test_sell_mirror_and_rows():
     pick = {"stop": 102.0, "t1": 98.0, "at": 555}
-    assert result("SELL", pick, frame([FLAT, FLAT, (100, 100, 97, 98), (98, 98.5, 98, 98)]))["note"] == "paper +0.97R open"
+    assert result("SELL", pick, frame([FLAT, FLAT, (100, 100, 97, 98), (98, 98.5, 98, 98)]))["note"] == "T1 half · paper +0.97R open"
     assert result("SELL", pick, frame([FLAT, FLAT])) is None
     signals = [sig("CUPID", "SELL", 88.2, stop=102.0, t1=98.0)]
     frames = {"CUPID": frame([FLAT] * 5)}

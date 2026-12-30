@@ -16,6 +16,7 @@ def test_three_exits_and_sell_mirror():
     assert abs(r["target"] - (1 - fee)) < 1e-9
     assert abs(r["hold"] - (2 - fee)) < 1e-9
     assert abs(r["trail"] - (2 - fee)) < 1e-9          # best 106, trail 104, 103.5 low par nikla
+    assert abs(r["half"] - (0.5 * 1 + 0.5 * 2 - fee)) < 1e-9     # aadha 102 par, aadha 104 par
     m = d.assign(open=200 - d.open, close=200 - d.close, high=200 - d.low, low=200 - d.high)
     s = bx.exits(m, m.ts[0], "SELL", 100, 102)
     assert all(abs(r[k] - s[k]) < 1e-9 for k in r)

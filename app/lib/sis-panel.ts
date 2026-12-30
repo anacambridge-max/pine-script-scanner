@@ -117,10 +117,10 @@ export function sisStatus(it: SisItem, ltp: number | null, now?: number): SisSta
 export type PaperRow = PineRow & { trade_date: string; outcome_status?: string | null };
 export type PaperTrade = {
   key: string; set: PaperSet; day: string; symbol: string; side: SisSide; barTime: string; entry: number | null; stop: number | null;
-  late: boolean; hara: boolean | null; r: number | null; state: "closed" | "open" | "missing" | "skipped";
+  late: boolean; hara: boolean | null; half: boolean; r: number | null; state: "closed" | "open" | "missing" | "skipped";
 };
 
-// Paper record. The worker writes "paper +0.85R trail|stop|t1|open|skip" in the note.
+// Paper record. The worker writes "paper +0.85R trail|stop|cost|open|skip" in the note, with "T1 half" when half was sold at T1.
 // SIS PEHLI PASAND: only 09:30 entries count. TOP BUY / TOP SELL: the first stored pick of the day per side.
 // An unfinished day (app closed before 15:15) is never counted.
 export type PaperSet = "SIS" | "TOP BUY" | "TOP SELL";
@@ -137,12 +137,12 @@ export function buildPaper(rows: PaperRow[]) {
       if (taken.has(`${row.trade_date}|${set}`)) continue;
       taken.add(`${row.trade_date}|${set}`);
     }
-    const hit = /paper\s+([+-]\d+(?:\.\d+)?)R\s+(stop|trail|t1|open|skip)/i.exec(row.note ?? "");
+    const hit = /paper\s+([+-]\d+(?:\.\d+)?)R\s+(stop|trail|t1|cost|open|skip)/i.exec(row.note ?? "");
     const how = hit?.[2].toLowerCase();
     trades.push({
       key: `${row.trade_date}|${set}|${row.symbol}|${side}`, set, day: row.trade_date, symbol: row.symbol, side, barTime: row.bar_time,
       entry: num(row.entry), stop: num(row.stop_loss), late: set === "SIS" && startMinutes(row.bar_time) > 9 * 60 + 25,
-      hara: parseSisNote(row.note).hara,
+      hara: parseSisNote(row.note).hara, half: /T1 half/i.test(row.note ?? ""),
       r: hit && how !== "skip" ? Number(hit[1]) : null,
       state: !hit ? "missing" : how === "skip" ? "skipped" : how !== "open" || row.outcome_status === "FINAL" ? "closed" : "open",
     });

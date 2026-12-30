@@ -1,6 +1,7 @@
 """Wahi signals, alag exit: kya nuksaan exit ki wajah se hai? edge-confirm-signals.csv + saved 5m candles (download nahi).
 
 A) 1R par poora becho   B) SL wahi, 15:10 tak hold   C) 1R par SL cost par, phir best se 1R peeche trail
+D) 1R (T1) par aadha becho, baaki aadhe ka SL cost par, 15:15 par exit
 Rows: ~/Downloads/exit-test-trades.csv
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import backtest_edge as be  # noqa: E402
 from backtest_sis import CACHE  # noqa: E402
 from engine.sis_swing import SisConfig, simulate  # noqa: E402
+from worker.top_paper import half_exit  # noqa: E402
 
 COST = be.COST / 100
 
@@ -47,6 +49,7 @@ def exits(day: pd.DataFrame, ts: pd.Timestamp, side: str, entry: float, stop: fl
             res["target"] = 1 - fee
             break
     res["trail"] = simulate({"o": o, "h": h, "l": l, "c": c}, i, entry, stop, SisConfig(cost=COST))[0]
+    res["half"] = half_exit(o, h, l, c, i, entry, stop, t1, COST)[0]
     return res
 
 
@@ -76,7 +79,7 @@ def main() -> None:
                             "score_live": r.score_live, "breadth_up": r.breadth_up, "sector_ok": r.sector_ok, **res})
     res = pd.DataFrame(out)
     res.to_csv(os.path.join(folder, "exit-test-trades.csv"), index=False)
-    print(res.groupby(["set", "side"])[["target", "hold", "trail"]].mean().round(3))
+    print(res.groupby(["set", "side"])[["target", "hold", "trail", "half"]].mean().round(3))
 
 
 if __name__ == "__main__":
