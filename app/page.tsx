@@ -506,20 +506,23 @@ export default function Home() {
     const pct = pnlPct(it.side, it.entry, ltp);
     const st = sisStatus(it, ltp);
     const r = it.entry != null && it.stop != null ? Math.abs(it.entry - it.stop) : null;
+    const sideCls = it.side.toLowerCase();
     return (
-      <div className={`sisRow ${it.grade.toLowerCase()} ${it.side.toLowerCase()}`} key={`${it.symbol}|${it.side}|${it.grade}`}>
-        <div className="sisWho"><strong>{it.symbol}</strong><span className={`sisSide ${it.side.toLowerCase()}`}>{it.side}</span>
-          <small>{hmClose(it.barTime)} · {it.rank != null ? `vol rank ${it.rank}` : "rank —"}{it.vol != null ? ` · ${it.vol.toFixed(1)}x` : ""}</small></div>
-        <div className="sisLevels">
-          <span>Entry <b>{fmt(it.entry)}</b></span>
-          <span>SL <b>{fmt(it.stop)}</b>{it.risk != null && <em> {it.risk.toFixed(2)}%</em>}</span>
-          <span>1R <b>{fmt(it.t1)}</b></span>
-          <span>2R <b>{fmt(it.t2)}</b></span>
-          {r != null && <span title="1R = entry se stop ki doori">R {fmt(r)}</span>}
+      <div className={`sisRow ${it.grade.toLowerCase()} ${sideCls}`} key={`${it.symbol}|${it.side}|${it.grade}`}>
+        <div className="sisWho">
+          <div className="sisName"><strong>{it.symbol}</strong><span className={`sisSide ${sideCls}`}>{it.side}</span>{it.grade === "PICK" && <span className="sisStar">★ PEHLI PASAND</span>}</div>
+          <div className="sisMeta"><span>{hmClose(it.barTime)}</span><span>Vol rank {it.rank ?? "—"}</span>{it.vol != null && <span>{it.vol.toFixed(1)}× vol</span>}<span className={it.sisOk ? "ok" : "no"}>{it.sisOk ? "SIS ✓" : "SIS ✗"}</span>{it.late && <span className="no" title="Backtest: 09:30 ke baad ki entry kamzor rahi">LATE</span>}</div>
         </div>
-        <div className="sisTags"><span className={it.sisOk ? "ok" : "no"}>{it.sisOk ? "✓ SIS" : "✗ SIS"}</span>{it.late && <span className="no" title="Backtest: 09:30 ke baad ki entry kamzor rahi">LATE</span>}</div>
-        <div className={`sisStatus ${st.tone}`}><b>{st.text}</b>
-          <span className={`ltpTag ${pnlTone(pct)}`}>LTP {ltp == null ? "—" : fmt(ltp)}{pct != null && <em>{pct > 0 ? " +" : " "}{fmt(pct)}%</em>}</span></div>
+        <div className="sisLevels">
+          <div><label>ENTRY</label><b>{fmt(it.entry)}</b></div>
+          <div><label>STOP{it.risk != null ? ` · ${it.risk.toFixed(2)}%` : ""}</label><b className="neg">{fmt(it.stop)}</b></div>
+          <div><label>1R</label><b className="pos">{fmt(it.t1)}</b></div>
+          <div><label>2R</label><b className="pos">{fmt(it.t2)}</b></div>
+        </div>
+        <div className={`sisStatus ${st.tone}`}>
+          <b>{st.text}</b>
+          <span className={`ltpTag ${pnlTone(pct)}`}>LTP {ltp == null ? "—" : fmt(ltp)}{pct != null && <em>{pct > 0 ? " +" : " "}{fmt(pct)}%</em>}</span>
+        </div>
       </div>
     );
   };
@@ -1323,30 +1326,6 @@ export default function Home() {
         .confirmTone { padding:8px 16px; font-size:12px; color:#9cc3ad; background:rgba(255,255,255,.03); border-top:1px solid #1d3a2c; } .confirmTone.bear { color:#fca5a5; background:rgba(248,113,113,.08); } .confirmTone.bull { color:#34d399; }
         .confirmSellHead { padding:8px 16px; font-size:11px; font-weight:800; letter-spacing:.6px; color:#fca5a5; background:rgba(248,113,113,.06); border-top:1px solid #3a1d1d; }
         .confirmRow.sell { background:rgba(248,113,113,.07); } .confirmRow.sell .confirmVerdict b { color:#f87171; }
-        .sisAlert { max-width:1680px; margin:0 auto 12px; padding:10px 14px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; border:2px solid #facc15; border-radius:12px; background:linear-gradient(90deg, rgba(250,204,21,.16), rgba(8,20,16,.95)); box-shadow:0 0 18px rgba(250,204,21,.25); }
-        .sisAlertTitle { font-size:12px; font-weight:900; letter-spacing:.12em; color:#facc15; margin-right:6px; }
-        .sisChip { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:.02em; }
-        .sisChip.pick { background:#facc15; color:#111827; animation: sisPulse 1.6s ease-in-out infinite; }
-        .sisChip.swing { background:#22d3ee; color:#06222b; }
-        .sisChip.nazar { background:rgba(167,139,250,.18); color:#c4b5fd; border:1px solid #7c6cf0; }
-        .sisChip.nazar.sell { background:rgba(248,113,113,.14); color:#fca5a5; border-color:#b94a4a; }
-        @keyframes sisPulse { 0%,100% { box-shadow:0 0 0 0 rgba(250,204,21,.7); } 50% { box-shadow:0 0 0 7px rgba(250,204,21,0); } }
-        .sisBadge { margin-left:8px; padding:2px 7px; border-radius:6px; font-size:10px; font-weight:900; letter-spacing:.06em; white-space:nowrap; }
-        .sisBadge.pick { background:#facc15; color:#111827; box-shadow:0 0 10px rgba(250,204,21,.8); }
-        .sisBadge.swing { background:#22d3ee; color:#06222b; }
-        .sisBadge.nazar, .sisBadge.sis { background:#a78bfa; color:#1e1b4b; }
-        .sisWrap { max-width:1680px; margin:0 auto 12px; border:2px solid #b8962e; border-radius:14px; background:rgba(22,18,6,.94); overflow:hidden; }
-        .sisSubHead { padding:8px 16px; font-size:11px; font-weight:800; letter-spacing:.6px; border-top:1px solid #3a3210; } .sisSubHead small { margin-left:10px; font-weight:500; letter-spacing:0; opacity:.75; }
-        .sisSubHead.swing { color:#67e8f9; background:rgba(34,211,238,.06); } .sisSubHead.nazar { color:#c4b5fd; background:rgba(167,139,250,.06); }
-        .sisRow { display:grid; grid-template-columns: 1.1fr 2fr .7fr 1.6fr; gap:12px; align-items:center; padding:10px 16px; border-top:1px solid #3a3210; }
-        .sisRow.pick { background:rgba(250,204,21,.09); }
-        .sisWho strong { font-size:15px; } .sisWho small { display:block; opacity:.7; margin-top:2px; }
-        .sisSide { margin-left:8px; padding:1px 6px; border-radius:5px; font-size:10px; font-weight:900; } .sisSide.buy { background:#16a34a; color:#fff; } .sisSide.sell { background:#dc2626; color:#fff; }
-        .sisLevels { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; opacity:.95; } .sisLevels em { opacity:.7; font-style:normal; }
-        .sisTags { display:flex; gap:6px; flex-wrap:wrap; font-size:11px; font-weight:800; } .sisTags .ok { color:#34d399; } .sisTags .no { color:#f87171; }
-        .sisStatus b { display:block; font-size:12px; } .sisStatus.go b { color:#34d399; } .sisStatus.warn b { color:#fbbf24; } .sisStatus.bad b { color:#f87171; } .sisStatus.done b { color:#67e8f9; }
-        .sisNazar { display:flex; flex-wrap:wrap; gap:8px; padding:10px 16px; }
-        @media (max-width: 900px) { .sisRow { grid-template-columns: 1fr; } }
         .selectorWrap { max-width:1680px; margin:0 auto 12px; overflow:hidden; border:1px solid #1c293b; border-radius:14px; background:rgba(10,17,28,.96); box-shadow:0 12px 32px rgba(0,0,0,.16); }
         .selectorHead { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:13px 16px; border-bottom:1px solid #1b2739; background:linear-gradient(180deg,#101a2a,#0c1421); }
         .selectorHead strong { display:block; color:#e7edf6; font-size:12px; letter-spacing:.8px; }
@@ -1508,6 +1487,40 @@ export default function Home() {
         @media (max-width: 640px) { .topTrades { grid-template-columns: 1fr; } }
 `}</style>
       <style jsx global>{`
+        /* ---- SIS / SWING (global: rows are rendered by helper functions, so scoped css would not reach them) ---- */
+        .sisAlert { max-width:1680px; margin:0 auto 12px; padding:10px 16px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; border:1px solid #d4a72c; border-radius:12px; background:linear-gradient(90deg, rgba(250,204,21,.18), rgba(8,20,16,.96) 70%); box-shadow:0 0 22px rgba(250,204,21,.22); }
+        .sisAlertTitle { font-size:11px; font-weight:900; letter-spacing:.14em; color:#facc15; margin-right:8px; }
+        .sisChip { padding:5px 12px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:.02em; }
+        .sisChip.pick { background:#facc15; color:#111827; animation: sisPulse 1.6s ease-in-out infinite; }
+        .sisChip.swing { background:#22d3ee; color:#06222b; }
+        .sisChip.nazar { background:rgba(167,139,250,.16); color:#c4b5fd; border:1px solid #6d5fd0; }
+        .sisChip.nazar.sell { background:rgba(248,113,113,.12); color:#fca5a5; border-color:#a04545; }
+        @keyframes sisPulse { 0%,100% { box-shadow:0 0 0 0 rgba(250,204,21,.7); } 50% { box-shadow:0 0 0 7px rgba(250,204,21,0); } }
+        .sisBadge { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:6px; font-size:10px; font-weight:900; letter-spacing:.06em; white-space:nowrap; vertical-align:middle; }
+        .sisBadge.pick { background:#facc15; color:#111827; box-shadow:0 0 12px rgba(250,204,21,.85); }
+        .sisBadge.swing { background:#22d3ee; color:#06222b; }
+        .sisBadge.nazar, .sisBadge.sis { background:#a78bfa; color:#1e1b4b; }
+        .sisWrap { max-width:1680px; margin:0 auto 12px; border:1px solid #8a6d1f; border-radius:14px; background:rgba(16,14,6,.96); overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,.2); }
+        .sisWrap .confirmHead { border-bottom:1px solid #3a3210; background:linear-gradient(180deg,#1b1706,#141104); }
+        .sisWrap .confirmHead .deskKicker { color:#facc15; }
+        .sisSubHead { padding:9px 18px; font-size:11px; font-weight:800; letter-spacing:.1em; border-top:1px solid #3a3210; } .sisSubHead small { margin-left:12px; font-weight:500; letter-spacing:0; opacity:.7; }
+        .sisSubHead.swing { color:#67e8f9; background:rgba(34,211,238,.06); } .sisSubHead.nazar { color:#c4b5fd; background:rgba(167,139,250,.06); }
+        .sisRow { display:grid; grid-template-columns:minmax(240px,1.2fr) minmax(320px,2fr) minmax(200px,1fr); gap:18px; align-items:center; padding:12px 18px; border-top:1px solid #2c260c; }
+        .sisRow:hover { background:rgba(255,255,255,.02); }
+        .sisRow.pick { background:rgba(250,204,21,.08); box-shadow:inset 3px 0 0 #facc15; }
+        .sisRow.swing.buy { box-shadow:inset 3px 0 0 #22c55e; } .sisRow.swing.sell { box-shadow:inset 3px 0 0 #ef4444; }
+        .sisName { display:flex; align-items:center; flex-wrap:wrap; gap:8px; } .sisName strong { font-size:16px; letter-spacing:.01em; color:#f1f5f9; }
+        .sisSide { padding:2px 8px; border-radius:5px; font-size:10px; font-weight:900; letter-spacing:.06em; } .sisSide.buy { background:#15803d; color:#fff; } .sisSide.sell { background:#b91c1c; color:#fff; }
+        .sisStar { padding:2px 8px; border-radius:5px; font-size:10px; font-weight:900; letter-spacing:.06em; background:#facc15; color:#111827; }
+        .sisMeta { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:5px; font-size:11px; color:#94a3b8; } .sisMeta .ok { color:#34d399; font-weight:800; } .sisMeta .no { color:#f87171; font-weight:800; }
+        .sisLevels { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+        .sisLevels div { padding:6px 10px; border-radius:8px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.06); }
+        .sisLevels label { display:block; font-size:9px; font-weight:800; letter-spacing:.1em; color:#8b98ab; margin-bottom:2px; white-space:nowrap; }
+        .sisLevels b { font-size:14px; font-variant-numeric:tabular-nums; color:#e5e7eb; } .sisLevels b.neg { color:#fca5a5; } .sisLevels b.pos { color:#86efac; }
+        .sisStatus { display:flex; flex-direction:column; gap:3px; } .sisStatus b { font-size:13px; } .sisStatus.go b { color:#34d399; } .sisStatus.warn b { color:#fbbf24; } .sisStatus.bad b { color:#f87171; } .sisStatus.done b { color:#67e8f9; }
+        .sisStatus .ltpTag { font-size:12px; color:#cbd5e1; font-variant-numeric:tabular-nums; } .sisStatus .ltpTag em { font-style:normal; font-weight:800; margin-left:4px; } .sisStatus .ltpTag.profit em { color:#34d399; } .sisStatus .ltpTag.loss em { color:#f87171; }
+        .sisNazar { display:flex; flex-wrap:wrap; gap:8px; padding:12px 18px; }
+        @media (max-width:1000px) { .sisRow { grid-template-columns:1fr; gap:10px; } .sisLevels { grid-template-columns:repeat(2,1fr); } }
         /* classes used by helper functions whose JSX is outside the scoped style above */
         .pineRow.watch { display: grid; grid-template-columns: 56px 1fr 1.2fr repeat(3, auto); gap: 10px; align-items: center; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.03); }
         .pineRow.watch .pineTime { opacity: .7; }
