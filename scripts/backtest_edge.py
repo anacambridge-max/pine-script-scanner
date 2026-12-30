@@ -57,6 +57,17 @@ def rank_table(changes: dict[str, pd.Series]) -> tuple[pd.DataFrame, pd.DataFram
     return chg, chg.rank(axis=1, ascending=False, method="first"), chg.rank(axis=1, ascending=True, method="first")
 
 
+def fill_sectors(changes: dict[str, pd.Series], table: pd.DataFrame, sector_of: dict[str, str], least: int = 3) -> list[str]:
+    """Add sectors without index candles, using the plain average of their F&O members at the same candle."""
+    added = []
+    for name in sorted(set(sector_of.values()) - set(changes)):
+        members = [s for s in table.columns if sector_of.get(s) == name]
+        if len(members) >= least:
+            changes[name] = table[members].mean(axis=1).dropna()
+            added.append(name)
+    return added
+
+
 def pullback_trade(day: pd.DataFrame, ts: pd.Timestamp, side: int, stop: float, last_hm: int = 11 * 60) -> dict | None:
     """Bade SL wale signal ke liye: ulti candle (pullback) ka wait, uska dusra kinara close se toote to entry.
 
@@ -253,6 +264,40 @@ def report(df: pd.DataFrame, header: str) -> str:
     return "\n".join(out)
 
 
+# ------------------------------------------------------------------ PT + PX combo, asli entry ke saath
+SEEN_FROM = "2026-10-01"     # rule isi data ko dekhkar chuna gaya tha; isse pehle ka data naya hai
+
+
+def combo_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """PT aur PX dono ek hi stock-side par. Trade us candle par jab DUSRA signal aaya, usi signal ke entry/SL ke saath.
+
+    PT ka purana entry lena galat hai jab PX baad me aaya: tab tak bhaav nikal chuka hota hai aur result jhootha achha dikhta hai.
+    """
+    k = ["day", "symbol", "side"]
+    x = df[df["script"].isin(["PT", "PXS1"])].sort_values("ts").drop_duplicates(k + ["script"])
+    both = x.groupby(k)["script"].transform("nunique") == 2
+    x = x[both].assign(_o=lambda d: (d["script"] == "PT").astype(int))
+    return x.sort_values(["ts", "_o"]).drop_duplicates(k, keep="last").drop(columns="_o")   # ek hi candle: PT ka level
+
+
+def combo_report(df: pd.DataFrame) -> str:
+    c = combo_frame(df)
+    out = ["== FAISLA TEST: PT + PX dono, entry jab dono poore hue"]
+    for title, part in ((f"NAYA DATA ({SEEN_FROM} se pehle): asli imtihaan", c[c["day"] < SEEN_FROM]),
+                        (f"PURANA DATA ({SEEN_FROM} se): rule yahin se nikla", c[c["day"] >= SEEN_FROM])):
+        months = sorted(part["month"].unique())
+        out += ["", f"-- {title} · mahine {' '.join(months)}"]
+        for side in ("BUY", "SELL"):
+            b = part[part["side"] == side]
+            e = b[b["hm"] <= "09:25"]
+            f = e[e["risk_pct"] <= BIG_SL]
+            g = f[(f["breadth_up"] >= 40) if side == "BUY" else (f["breadth_up"] <= 60)]
+            out += [line(f"{side} sab combo", b, months), line(f"{side} 09:25 tak", e, months), line(f"{side} + SL<=2.5 + market ok", g, months),
+                    line(f"{side} CHECKLIST + SECTOR TOP-5  <<<", g[g["sector_ok"]], months),
+                    line(f"{side} checklist, sector top-5 me NAHI", g[g["sector_known"] & ~g["sector_ok"]], months)]
+    return "\n".join(out)
+
+
 # ------------------------------------------------------------------ main
 def code_tag() -> str:
     h = hashlib.sha1()
@@ -269,6 +314,7 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--workers", type=int, default=0)
     ap.add_argument("--outdir", default=os.path.expanduser("~/Downloads"))
+    ap.add_argument("--name", default="edge-backtest", help="output file ka naam")
     a = ap.parse_args()
     token = os.environ.get("UPSTOX_ACCESS_TOKEN", "")
     if not token:
@@ -286,7 +332,8 @@ def main() -> None:
         sys.exit("Upstox se data nahi aaya. Token expire ho gaya hoga: app me login karke dobara chalao.")
     days = sorted({d for d in nifty5["ts"].dt.date if first_day <= d <= end})
     from engine.brahmos_v9 import index_roc20
-    nd = bp.fetch_daily(bp.NIFTY_KEY, end, token)
+    lookback = max(420, (end - first_day).days + 420)
+    nd = bp.fetch_daily(bp.NIFTY_KEY, end, token, lookback)
     nifty_roc = {}
     for d in days:
         closes = nd[nd["timestamp"].dt.date < d]["close"].tolist()
@@ -311,7 +358,7 @@ def main() -> None:
     def load(inst: dict):
         key = inst["instrument_key"]
         sym = inst.get("trading_symbol") or key.split("|", 1)[-1]
-        return sym, key, load_5m(sym, key, start, end, token), bp.fetch_daily(key, end, token)
+        return sym, key, load_5m(sym, key, start, end, token), bp.fetch_daily(key, end, token, lookback)
 
     jobs, stock_chg = [], {}
     with ThreadPoolExecutor(max_workers=3 if market_open else 6) as pool:
@@ -326,12 +373,8 @@ def main() -> None:
         sys.exit("Kisi stock ka data nahi mila.")
     table = pd.DataFrame(stock_chg)
     breadth = (table > 0).sum(axis=1) / table.notna().sum(axis=1) * 100
-    if not changes:   # sector index candles na milein to members ka average
-        for name in set(sector_of.values()):
-            members = [s for s in table.columns if sector_of.get(s) == name]
-            if len(members) >= 3:
-                changes[name] = table[members].mean(axis=1)
-        print("Sector index ki jagah member stocks ka average use hua.")
+    filled = fill_sectors(changes, table, sector_of)   # jis sector ka index data nahi: uske F&O stocks ka average
+    print(f"Member stocks ke average se bhare sectors: {', '.join(filled) or 'koi nahi'}")
 
     resume = os.path.join(RESUME_DIR, f"{first_day}_{end}_{code_tag()}")
     os.makedirs(resume, exist_ok=True)
@@ -364,10 +407,10 @@ def main() -> None:
     header = (f"FILTER BACKTEST {days[0]} .. {days[-1]} · {len(days)} din · {len(jobs)} stocks · {len(df)} signals · kharcha {COST}%\n"
               f"Sector data {100 * df['sector_known'].mean():.0f}% signals par mila ({len(changes)} sectors)"
               + (f" · chhoote stocks: {', '.join(failed)}" if failed else ""))
-    text = report(df, header)
+    text = header + "\n\n" + combo_report(df) + "\n\n" + report(df, "")
     os.makedirs(a.outdir, exist_ok=True)
-    df.assign(agree=df["agree"].map(lambda s: "+".join(sorted(s))), ts=df["ts"].astype(str)).to_csv(os.path.join(a.outdir, "edge-backtest-signals.csv"), index=False)
-    with open(os.path.join(a.outdir, "edge-backtest-summary.txt"), "w", encoding="utf-8") as fh:
+    df.assign(agree=df["agree"].map(lambda s: "+".join(sorted(s))), ts=df["ts"].astype(str)).to_csv(os.path.join(a.outdir, f"{a.name}-signals.csv"), index=False)
+    with open(os.path.join(a.outdir, f"{a.name}-summary.txt"), "w", encoding="utf-8") as fh:
         fh.write(text + "\n")
     print("\n" + text + "\n\nDONE")
 

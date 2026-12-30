@@ -76,9 +76,9 @@ def fetch_5m(key: str, start: date, end: date, token: str) -> pd.DataFrame:
     return frame[(t.hour * 60 + t.minute >= 9 * 60 + 15) & (t.hour * 60 + t.minute <= 15 * 60 + 25)].reset_index(drop=True)
 
 
-def fetch_daily(key: str, end: date, token: str) -> pd.DataFrame:
+def fetch_daily(key: str, end: date, token: str, lookback: int = 420) -> pd.DataFrame:
     enc = requests.utils.quote(key, safe="")
-    return _frame(_get(f"https://api.upstox.com/v3/historical-candle/{enc}/days/1/{end}/{end - timedelta(days=420)}", token), "timestamp")
+    return _frame(_get(f"https://api.upstox.com/v3/historical-candle/{enc}/days/1/{end}/{end - timedelta(days=lookback)}", token), "timestamp")
 
 
 # --------------------------------------------------------------------------- replay (runs in worker processes)
