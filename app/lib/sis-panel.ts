@@ -7,6 +7,7 @@ export type SisItem = {
   symbol: string; side: SisSide; grade: SisGrade;
   rank: number | null; vol: number | null; risk: number | null; sisOk: boolean;
   barTime: string; entry: number | null; stop: number | null; t1: number | null; t2: number | null;
+  firstHit?: string | null;   // T1 | SL | AMBIGUOUS | NONE, measured by the worker on candles (LTP alone forgets a stop that was hit)
   late: boolean;   // swing entry candle closed after 09:30 (backtest: only the 09:30 entries had an edge)
 };
 
@@ -55,6 +56,7 @@ export function buildSisPanel(rows: PineRow[]) {
       symbol, side, grade,
       rank: info.rank ?? sisInfo.rank, vol: info.vol ?? sisInfo.vol, risk: info.risk, sisOk: info.sisOk || !!g.sis,
       barTime: row.bar_time, entry: num(row.entry), stop: num(row.stop_loss), t1: num(row.target1), t2: num(row.target2),
+      firstHit: (row as PineRow & { first_hit?: string | null }).first_hit ?? null,
       late: grade === "PICK" || grade === "SWING" ? startMinutes(row.bar_time) > 9 * 60 + 25 : false,
     };
   };
@@ -84,7 +86,9 @@ export function buildSisPanel(rows: PineRow[]) {
 export type SisStatus = { text: string; tone: "go" | "warn" | "bad" | "done" };
 
 // Where the price is now against a swing/pick entry (long or short).
-export function sisStatus(it: SisItem, ltp: number | null): SisStatus {
+// `now` (ms): the entry is only valid right after the signal candle closes, so 5 minutes later it is over.
+export function sisStatus(it: SisItem, ltp: number | null, now?: number): SisStatus {
+  if (it.firstHit === "SL" || it.firstHit === "AMBIGUOUS") return { text: "SL lag chuka, trade khatam", tone: "bad" };
   if (ltp == null || it.entry == null || it.stop == null || it.t1 == null) return { text: "LTP nahi mila", tone: "warn" };
   const dir = it.side === "BUY" ? 1 : -1;
   const r = Math.abs(it.entry - it.stop);
@@ -93,6 +97,7 @@ export function sisStatus(it: SisItem, ltp: number | null): SisStatus {
   if (it.grade === "PICK" && it.late) return { text: "LATE, mat lo", tone: "bad" };
   if (it.t2 != null && (ltp - it.t2) * dir >= 0) return { text: "2R ho gaya: aadha book karo, baaki trail", tone: "done" };
   if ((ltp - it.t1) * dir >= 0) return { text: "1R ho gaya: SL cost par, trail 1R peeche", tone: "done" };
+  if (now != null && now > Date.parse(it.barTime) + 10 * 60000) return { text: "Entry ka time nikal gaya, naya mat lo", tone: "warn" };
   if (move > 0.5 * r) return { text: "Entry se aage nikal gaya, chase mat karo", tone: "warn" };
   return { text: it.late ? "Entry zone (late entry, kamzor)" : "Entry zone", tone: it.late ? "warn" : "go" };
 }

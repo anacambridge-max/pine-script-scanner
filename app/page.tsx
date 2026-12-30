@@ -524,7 +524,7 @@ export default function Home() {
   const sisRow = (it: SisItem) => {
     const ltp = livePrices[it.symbol]?.ltp ?? null;
     const pct = pnlPct(it.side, it.entry, ltp);
-    const st = sisStatus(it, ltp);
+    const st = sisStatus(it, ltp, Date.now());
     const r = it.entry != null && it.stop != null ? Math.abs(it.entry - it.stop) : null;
     const sideCls = it.side.toLowerCase();
     return (

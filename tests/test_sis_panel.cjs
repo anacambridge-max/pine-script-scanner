@@ -81,3 +81,14 @@ test('paper record counts only finished 09:30 picks', () => {
 test('late pick says do not take', () => {
   assert.equal(sisStatus({ grade: 'PICK', side: 'BUY', entry: 100, stop: 99, t1: 101, t2: 102, late: true }, 100.1).text, 'LATE, mat lo');
 });
+
+test('a stop that was hit stays hit when the price comes back, and an old entry is over', () => {
+  const it = { grade: 'PICK', side: 'BUY', entry: 100, stop: 99, t1: 101, t2: 102, late: false, barTime: E1 };
+  const at = m => Date.parse(E1) + m * 60000;
+  assert.equal(sisStatus(it, 100.1, at(7)).text, 'Entry zone');
+  assert.match(sisStatus(it, 100.1, at(11)).text, /time nikal gaya/);
+  assert.match(sisStatus({ ...it, firstHit: 'SL' }, 100.1, at(7)).text, /SL lag chuka/);
+  assert.match(sisStatus({ ...it, firstHit: 'T1' }, 101.2, at(60)).text, /1R/);
+  const p = buildSisPanel([{ ...row(1, 'A', 'SIS PICK BUY', E1, 'rank 3'), first_hit: 'SL' }]);
+  assert.equal(p.picks[0].firstHit, 'SL');
+});
