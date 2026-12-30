@@ -6,9 +6,9 @@ Same ranking as the cards, but only with what was known at the decision time:
   TOP SELL  09:25 (09:20 candle closed): best score among PT signals of the 09:15 / 09:20 candles.
 Entry is the price at that moment (close of the decision candle), not the older price printed on the card. SL and T1 are
 the card's. If SL or T1 was already touched before that, there is no trade ("skip").
-Exit is the SIS one: at 1R the stop moves to cost, then trails 1R behind the best price, 15:15 at the latest. Closing
-everything at T1 cut the rare big days short (CUPID, 30 Dec 2026); over Apr-Dec 2026 both exits averaged about the same.
-Rows go to `pine_signals` as script SIS, kind "TOP BUY" / "TOP SELL", result in the note ("paper +0.90R trail").
+Exit (Akash's rule): half the quantity is sold at T1, the stop of the other half moves to cost, and that half is closed at
+15:15. Before T1 the full quantity has the card's SL.
+Rows go to `pine_signals` as script SIS, kind "TOP BUY" / "TOP SELL", result in the note ("T1 half · paper +0.90R open").
 """
 from __future__ import annotations
 
@@ -16,8 +16,6 @@ from datetime import date
 from typing import Any
 
 import pandas as pd
-
-from engine.sis_swing import SisConfig, simulate
 
 IST = "Asia/Kolkata"
 COST = 0.0006
@@ -70,8 +68,29 @@ def choose(side: str, signals: list[dict[str, Any]], pine_rows: list[dict[str, A
     return min(early, key=lambda x: (-x["score"], x["symbol"])) if early else None
 
 
+def half_exit(o, h, l, c, i: int, entry: float, stop: float, t1: float, cost: float = COST) -> tuple[float, str, bool]:
+    """(R after cost, "stop" | "cost" | "open", T1 done). Prices as for a BUY (SELL: negated). "open" = held to the last candle.
+
+    A candle that touches SL and T1 counts as SL. In the T1 candle itself only its close can take the second half out at cost.
+    """
+    risk = entry - stop
+    fee = cost * abs(entry) / risk
+    for k in range(i + 1, len(c)):
+        if l[k] <= stop:
+            return (min(stop, o[k]) - entry) / risk - fee, "stop", False
+        if h[k] >= t1:
+            first = 0.5 * (t1 - entry) / risk
+            if c[k] <= entry:
+                return first - fee, "cost", True
+            for m in range(k + 1, len(c)):
+                if l[m] <= entry:
+                    return first + 0.5 * (min(entry, o[m]) - entry) / risk - fee, "cost", True
+            return first + 0.5 * (c[-1] - entry) / risk - fee, "open", True
+    return (c[-1] - entry) / risk - fee, "open", False
+
+
 def result(side: str, pick: dict[str, Any], day: pd.DataFrame) -> dict[str, Any] | None:
-    """Entry at the decision candle's close, then SL / trail / 15:15. None while that candle is not there yet."""
+    """Entry at the decision candle's close, then half_exit. None while that candle is not there yet."""
     mins = [_minutes(_ist(t)) for t in day["ts"]]
     if DECISION[side] not in mins:
         return None
@@ -86,8 +105,8 @@ def result(side: str, pick: dict[str, Any], day: pd.DataFrame) -> dict[str, Any]
         return {**out, "note": "paper +0.00R skip"}
     if i == len(c) - 1:
         return None
-    r, why, _ = simulate({"o": o, "h": h, "l": l, "c": c}, i, entry, stop, SisConfig(cost=COST))
-    return {**out, "note": f"paper {r:+.2f}R {'open' if why == 'eod' else why}"}
+    r, why, booked = half_exit(o, h, l, c, i, entry, stop, t1)
+    return {**out, "note": f"{'T1 half · ' if booked else ''}paper {r:+.2f}R {why}"}
 
 
 def hara_known(side: str, symbol: str, pine_rows: list[dict[str, Any]]) -> bool:

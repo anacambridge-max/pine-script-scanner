@@ -705,10 +705,10 @@ export default function Home() {
             <span>{t.day.split("-").reverse().join("-")}</span><span>{t.set === "SIS" ? "SIS" : t.set === "TOP BUY" ? "Top BUY" : "Top SELL"}</span><strong>{t.symbol}{t.hara != null && <i className={t.hara ? "pos" : ""}>{t.hara ? "HARA ✓" : "HARA ✗"}</i>}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
             <span>{hmClose(t.barTime)}</span><span>Entry {fmt(t.entry)}</span><span>SL {fmt(t.stop)}</span>
             <b className={t.r == null ? "" : t.r > 0 ? "pos" : "neg"}>{t.r == null ? "—" : rText(t.r)}</b>
-            <span>{t.late ? "Late, gina nahi" : t.state === "closed" ? "Poora" : t.state === "open" ? "Chal raha / adhoora" : t.state === "skipped" ? "Entry nahi bani" : "Result baaki"}</span>
+            <span>{t.late ? "Late, gina nahi" : t.state === "closed" ? (t.half ? "Poora · T1 ✓" : "Poora") : t.state === "open" ? "Chal raha / adhoora" : t.state === "skipped" ? "Entry nahi bani" : "Result baaki"}</span>
           </div>)}
         </div>}
-        <div className="deskFoot">Top BUY / Top SELL: faisla 09:35 (BUY) aur 09:25 (SELL) par, entry us waqt ka bhaav (card par signal ka purana bhaav hota hai), SL card wala. Exit SIS jaisa: 1R par SL cost par, phir 1R peeche trail, 15:15 par band. Entry se pehle SL ya T1 lag chuka ho to trade nahi. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
+        <div className="deskFoot">Top BUY / Top SELL: faisla 09:35 (BUY) aur 09:25 (SELL) par, entry us waqt ka bhaav (card par signal ka purana bhaav hota hai), SL card wala. Exit: T1 par aadhi quantity band, baaki aadhi ka SL cost par, aur 15:15 par exit. Entry se pehle SL ya T1 lag chuka ho to trade nahi. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
       </section>
 
       <section className="topTrades" aria-label="Top confirmed trades">

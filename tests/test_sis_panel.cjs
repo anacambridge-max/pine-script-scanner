@@ -106,13 +106,14 @@ test('TOP BUY and TOP SELL have their own totals, first pick of the day only', (
   const p = (id, symbol, kind, note, status, day = '2026-12-31') => ({ ...row(id, symbol, kind, E2, note), trade_date: day, outcome_status: status });
   const out = buildPaper([
     p(9, 'OTHER', 'TOP BUY', 'score 80 · paper +5.00R t1', 'FINAL'),
-    p(1, 'DMART', 'TOP BUY', 'score 89.0 · A+ · paper +0.60R t1', 'OPEN'),
+    p(1, 'DMART', 'TOP BUY', 'score 89.0 · A+ · T1 half · paper +0.60R cost', 'OPEN'),
     p(2, 'CUPID', 'TOP SELL', 'score 88.2 · paper -1.01R stop', 'OPEN'),
     p(3, 'GONE', 'TOP SELL', 'score 88.2 · paper +0.00R skip', 'FINAL', '2027-01-01'),
     p(4, 'S', 'SIS PICK BUY', 'paper +1.00R trail', 'FINAL'),
   ].map(r => r.symbol === 'S' ? { ...r, bar_time: E1 } : r));
   assert.deepEqual([out.count, out.topBuy.count, out.topSell.count], [1, 1, 1]);
   assert.equal(out.topBuy.total, 0.6);
+  assert.equal(out.trades.find(t => t.symbol === 'DMART').half, true);
   assert.equal(out.trades.find(t => t.symbol === 'GONE').state, 'skipped');
   assert.equal(out.trades.some(t => t.symbol === 'OTHER'), false);
 });
