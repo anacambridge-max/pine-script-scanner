@@ -152,3 +152,12 @@ html body .page.page.page .lateTag { background:var(--panel-2); color:var(--mute
   html body .page.page.page .paperStats { grid-template-columns:repeat(2,minmax(0,1fr)); }
   html body .page.page.page .paperRow { grid-template-columns:auto 1fr auto auto; }
 }
+
+/* article link: rendered by a helper, so the scoped rule never reached it */
+html body .page.page.page a.filingTag { display:inline-block; width:fit-content; margin:5px 6px 0 0; padding:2px 8px; border:1px solid var(--line-2); border-radius:5px; background:var(--panel-2); color:var(--info) !important; font-size:11px !important; font-weight:600 !important; letter-spacing:.02em; line-height:1.5; text-decoration:none; }
+html body .page.page.page a.filingTag:hover { border-color:var(--info); background:var(--panel-2); color:var(--info) !important; }
+html body .page.page.page .openingContextTitle span.down { color:var(--down); }
+/* badges under the symbol start at the left edge */
+html body .page.page.page .selectorSymbol strong { display:block; margin-bottom:3px; }
+html body .page.page.page .selectorSymbol .comboBadge, html body .page.page.page .openingItem .comboBadge { margin-left:0 !important; margin-right:8px; }
+html body .page.page.page .selectorSymbol .sisBadge, html body .page.page.page .selectorSymbol .brahmosBadge, html body .page.page.page .selectorSymbol .lateTag { margin:3px 6px 0 0 !important; }
