@@ -41,7 +41,9 @@ def test_entry_is_the_price_at_the_decision():
     up = frame([FLAT, FLAT, FLAT, (100, 101, 100, 101), (101, 102.5, 100.8, 102)])
     r = result("BUY", pick, up)
     assert r["entry"] == 101 and r["ts"].strftime("%H:%M") == "09:30"
-    assert r["note"] == "paper +0.31R t1"                          # only 1 point left, 3 points of risk
+    assert r["note"] == "paper +0.31R open"                        # 3 points of risk, day ends 1 point up
+    run = frame([FLAT, FLAT, FLAT, FLAT, (100, 102.5, 99.5, 102), (102, 110, 101, 109), (109, 109, 107, 108)])
+    assert result("BUY", pick, run)["note"] == "paper +3.97R trail"  # not cut at T1 = 102: best 110, trail 108
     both = frame([FLAT, FLAT, FLAT, FLAT, (100, 103, 97, 100)])
     assert result("BUY", pick, both)["note"] == "paper -1.03R stop"
     assert result("BUY", pick, frame([FLAT] * 3)) is None
@@ -53,10 +55,15 @@ def test_entry_is_the_price_at_the_decision():
 
 def test_sell_mirror_and_rows():
     pick = {"stop": 102.0, "t1": 98.0, "at": 555}
-    assert result("SELL", pick, frame([FLAT, FLAT, (100, 100, 97, 98)]))["note"] == "paper +0.97R t1"
+    assert result("SELL", pick, frame([FLAT, FLAT, (100, 100, 97, 98), (98, 98.5, 98, 98)]))["note"] == "paper +0.97R open"
+    assert result("SELL", pick, frame([FLAT, FLAT])) is None
     signals = [sig("CUPID", "SELL", 88.2, stop=102.0, t1=98.0)]
     frames = {"CUPID": frame([FLAT] * 5)}
     early = pd.Timestamp(f"{D} 09:27", tz="Asia/Kolkata")
     assert top_rows(D, early, signals, [], frames) == []
     rows = top_rows(D, pd.Timestamp(f"{D} 09:45", tz="Asia/Kolkata"), signals, [], frames)
     assert [(r["kind"], r["symbol"], r["script"], r["entry"]) for r in rows] == [("TOP SELL", "CUPID", "SIS", 100.0)]
+    assert "HARA ✗" in rows[0]["note"]
+    later = pd.Timestamp(f"{D} 09:45", tz="Asia/Kolkata")
+    assert "HARA ✓" in top_rows(D, later, signals, [pine("CUPID", "SIS", "HARA SELL", "09:20")], frames)[0]["note"]
+    assert "HARA ✗" in top_rows(D, later, signals, [pine("CUPID", "SIS", "HARA SELL", "09:25")], frames)[0]["note"]

@@ -529,7 +529,7 @@ export default function Home() {
     return <span className={`sisBadge ${b.tone.toLowerCase()}`} title="SIS / SWING signal aaj is stock par aaya hai (neeche SIS · SWING panel dekho)">{b.label} {b.side}</span>;
   };
   const haraBadge = (symbol: string) => sisPanel.hara.get(symbol)?.map(x =>
-    <span className="haraBadge yes" key={x.side} title="HARA: PDH/PDL ke paar, naya high/low, 2x volume, VWAP aur 20 EMA ke sahi taraf. Akela HARA entry nahi hai (9 mahine: BUY -0.03R, SELL -0.02R).">HARA ✓ {x.side}{x.at ? ` ${hmClose(x.at)}` : ""}</span>);
+    <span className={`haraBadge ${x.ended ? "no" : "yes"}`} key={x.side} title="HARA: PDH/PDL ke paar, naya high/low, 2x volume, VWAP aur 20 EMA ke sahi taraf. Akela HARA entry nahi hai (9 mahine: BUY -0.03R, SELL -0.02R).">{x.ended ? <>HARA {x.side} {x.at ? hmClose(x.at) : ""} · toota {x.ended}</> : <>HARA ✓ {x.side}{x.at ? ` ${hmClose(x.at)}` : ""}</>}</span>);
   const bv9Badge = (symbol: string) => <>{haraBadge(symbol)}{brahmosOnlyBadge(symbol)}{sisBadge(symbol)}</>;
   const brahmosOnlyBadge = (symbol: string) => {
     const c = confOf(symbol);
@@ -708,7 +708,7 @@ export default function Home() {
             <span>{t.late ? "Late, gina nahi" : t.state === "closed" ? "Poora" : t.state === "open" ? "Chal raha / adhoora" : t.state === "skipped" ? "Entry nahi bani" : "Result baaki"}</span>
           </div>)}
         </div>}
-        <div className="deskFoot">Top BUY / Top SELL: faisla 09:35 (BUY) aur 09:25 (SELL) par, entry us waqt ka bhaav (card par signal ka purana bhaav hota hai), SL aur T1 card wale, T1 par poora band ya 15:15 par. Us se pehle SL ya T1 lag chuka ho to entry nahi. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
+        <div className="deskFoot">Top BUY / Top SELL: faisla 09:35 (BUY) aur 09:25 (SELL) par, entry us waqt ka bhaav (card par signal ka purana bhaav hota hai), SL card wala. Exit SIS jaisa: 1R par SL cost par, phir 1R peeche trail, 15:15 par band. Entry se pehle SL ya T1 lag chuka ho to trade nahi. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
       </section>
 
       <section className="topTrades" aria-label="Top confirmed trades">
