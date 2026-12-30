@@ -4,7 +4,7 @@
 // Prime family (Prime Technical, PRIME x S1 incl. TOP PICK, Morning Movers) exist the same day.
 
 export type PineRow = {
-  id: number; script: "PXS1" | "MORNING" | "BRAHMOS" | "RT"; symbol: string; kind: string; bar_time: string;
+  id: number; script: "PXS1" | "MORNING" | "BRAHMOS" | "RT" | "SIS"; symbol: string; kind: string; bar_time: string;
   price: number | null; entry: number | null; stop_loss: number | null; target1: number | null;
   target2: number | null; note: string | null;
 };
@@ -192,7 +192,7 @@ export const SECTOR_CAP = 2;
 export const LATE_FROM = 9 * 60 + 45;
 export const HIDE_FROM = 12 * 60;
 
-const SCRIPT_SHORT: Record<PineRow["script"], string> = { PXS1: "PX", MORNING: "MM", BRAHMOS: "BRAHMOS", RT: "RT" };
+const SCRIPT_SHORT: Record<PineRow["script"], string> = { PXS1: "PX", MORNING: "MM", BRAHMOS: "BRAHMOS", RT: "RT", SIS: "SIS" };
 
 function istMinutes(iso: string): number {
   return Math.floor((((Date.parse(iso) + 330 * 60000) % 86400000) + 86400000) % 86400000 / 60000);
