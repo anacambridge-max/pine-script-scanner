@@ -634,18 +634,18 @@ export default function Home() {
         <div className="headerRight"><div className="marketBadge" title={health.last_run_at ? "Worker heartbeat " + timeFmt(health.last_run_at) : "No verified worker heartbeat"}><span className="pulse" style={{background: health.status === "LIVE" ? "#25ce8d" : "#f5b85c", boxShadow: "none"}} /> {health.status === "LIVE" ? "FEED LIVE" : "WORKER " + health.status}</div><div className="refreshText">Auto refresh <b>5s</b></div></div>
       </header>
       <div className="exportBar">
-        <span>📊 Excel (signals + result + summary)</span>
-        <a href="/api/export?days=1" download onClick={e => downloadExcel(e, "1")}>⬇ Aaj</a>
-        <a href="/api/export?days=7" download onClick={e => downloadExcel(e, "7")}>⬇ Last 7 din</a>
-        <a href="/api/export?days=all" download onClick={e => downloadExcel(e, "all")}>⬇ Sab din</a>
+        <span>Excel download</span>
+        <a href="/api/export?days=1" download onClick={e => downloadExcel(e, "1")}>Aaj</a>
+        <a href="/api/export?days=7" download onClick={e => downloadExcel(e, "7")}>Last 7 din</a>
+        <a href="/api/export?days=all" download onClick={e => downloadExcel(e, "all")}>Sab din</a>
         {exportMsg && <em className="exportMsg">{exportMsg}</em>}
       </div>
 
       {(sisPanel.picks.length > 0 || sisPanel.swings.length > 0) && (
         <div className="sisAlert" role="status" aria-label="SIS and swing alerts">
           <span className="sisAlertTitle">SIS · SWING ALERT</span>
-          {sisPanel.picks.map(it => <span className="sisChip pick" key={`p${it.symbol}${it.side}`}>★ {it.symbol} {it.side} · PEHLI PASAND · {hmClose(it.barTime)}</span>)}
-          {sisPanel.swings.map(it => <span className="sisChip swing" key={`s${it.symbol}${it.side}`}>{it.symbol} {it.side} · SWING{it.sisOk ? " + SIS" : ""} · {hmClose(it.barTime)}</span>)}
+          {sisPanel.picks.map(it => <span className="sisChip pick" key={`p${it.symbol}${it.side}`}>★ {it.symbol} <em>{it.side}</em> <i>Pehli pasand · {hmClose(it.barTime)}</i></span>)}
+          {sisPanel.swings.map(it => <span className="sisChip swing" key={`s${it.symbol}${it.side}`}>{it.symbol} <em className={it.side.toLowerCase()}>{it.side}</em> <i>{it.sisOk ? "Swing + SIS" : "Swing"} · {hmClose(it.barTime)}</i></span>)}
         </div>
       )}
 
@@ -828,54 +828,6 @@ export default function Home() {
         <div className="card"><div className="cardTop"><span>AVG SCORE</span><span className="miniIcon">★</span></div><strong>{avgScore}</strong><small>{topSector ? `Top signal sector: ${topSector}` : "Waiting for sector data"}</small></div>
       </section>
 
-      <section className="openingDesk" aria-label="One-minute opening leaders and market breadth">
-        <div className="openingHead"><div><span className="deskKicker">OPENING ACTIVITY · 09:15 IST</span><h2>Daily movement shortlist</h2><p>Completed 1-minute candle, volume versus the previous session’s first 15 minutes, price action and sector context. Watch candidates only; confirmed signals stay separate.</p></div><span className="openingCount">{openingLeaders.length} selected</span></div>
-        <div className="openingContext">
-          <div className="breadthCard"><div className="openingContextTitle">MARKET BREADTH <span>{breadth.label}</span></div><div className="breadthNumbers"><b className="up">{breadth.advances}<small>UP</small></b><b>{breadth.unchanged}<small>FLAT</small></b><b className="down">{breadth.declines}<small>DOWN</small></b><b>{breadth.ratio == null ? "—" : fmt(breadth.ratio)}<small>A:D</small></b></div><div className="breadthBar"><i style={{width: breadth.covered ? `${breadth.advances / breadth.covered * 100}%` : "0%"}} /><em style={{width: breadth.covered ? `${breadth.declines / breadth.covered * 100}%` : "0%"}} /></div><small className="openingNote">{breadth.covered}/{breadth.universe || "—"} F&amp;O stocks with today’s quote · partial coverage is marked above</small></div>
-          <div className="rotationCard"><div className="openingContextTitle">SECTOR ROTATION <span>{rotatingSectors.length} mapped sectors</span></div>{rotatingSectors.length ? rotatingSectors.slice(0, 5).map((sector, index) => <div className="rotationRow" key={sector.sector}><span>{index + 1}. {sector.sector}</span><b className={sector.change >= 0 ? "up" : "down"}>{sector.change >= 0 ? "+" : ""}{fmt(sector.change)}%</b></div>) : <div className="deskEmpty">Sector quotes are not available yet.</div>}</div>
-        </div>
-        <div className="openingColumns">{(["EXPLOSIVE", "STRONG", "SPURT"] as const).map(tier => <div className="openingColumn" key={tier}><div className={`openingColumnTitle ${tier.toLowerCase()}`}>{tier}<span>{openingLeaders.filter(row => row.tier === tier).length}</span></div>{openingLeaders.filter(row => row.tier === tier).map(row => <div className="openingItem" key={row.symbol}><div className="openingItemTop"><strong>{row.symbol}</strong><b className={row.direction === "UP WATCH" ? "up" : "down"}>{row.direction === "UP WATCH" ? "↑" : "↓"} {row.score}</b></div><div className="openingItemTags"><span>{row.volumeMultiple.toFixed(1)}× volume</span><span>{row.direction}</span><span>Gap {row.gapPct >= 0 ? "+" : ""}{fmt(row.gapPct)}%</span></div><p>{row.reasons.slice(1).join(" · ")}</p>{row.sectorLabel && <small className="openingSector">{row.sectorLabel}</small>}{articleBadge(row.symbol, row.openingCloseAt)}{row.direction === "UP WATCH" && comboBadge(row.symbol)}{row.direction === "UP WATCH" && row.gapPct >= 2 && !row.confirmed && !comboOf(row.symbol) && <small className="openingSector" title="PT PDH close-break pe chalta hai: gap 2% se upar khulne par PT / A+ aane ki umeed kam">gap-up: PT/A+ kam aata hai, yahi list dekho</small>}{row.confirmed && <small className="openingConfirmed">3M {row.direction === "UP WATCH" ? "BUY" : "SELL"} CONFIRMED</small>}</div>)}{openingLeaders.every(row => row.tier !== tier) && <div className="deskEmpty">No qualified stocks in this tier.</div>}</div>)}</div>
-        <small className="openingNote openingFooter">Minimum: 3× relative opening volume, 35% candle body, directional close near the candle edge and 0.5% move from previous close. Gap-led exception: ≥2% same-direction gap, ≥10× volume, ≥30% body and ≥65% directional close. Scores rank observed setups, not future returns. Volume alone cannot identify institutional buying.</small>
-      </section>
-
-      <details className="collapsible">
-      <summary>Article watch (Buying &amp; selling) — click to open</summary>
-      <section className="filingsPanel" aria-label="Daily article stock movement outlook">
-        <div className="filingsHead"><div><span className="deskKicker">TODAY’S ARTICLE STOCKS · MONEYCONTROL + UPSTOX</span><h2>Buying &amp; selling watch</h2><p>All article stocks in the F&amp;O scanner universe are checked against pre-market, opening volume and price, sector, and timely news/OI. Only the scanner’s 5-minute rule confirms a signal.</p></div><span className="filingsCount">{articleOutlooks.length} stocks assessed</span></div>
-        {articleOutlooks.length ? <><div className="outlookGrid">{(["BUY", "SELL"] as const).map(direction => {
-          const rows = articleOutlooks.filter(row => row.direction === direction);
-          return <div className="outlookColumn" key={direction}><div className={`outlookTitle ${direction === "BUY" ? "up" : "down"}`}>{direction === "BUY" ? "POSSIBLE BUYING" : "POSSIBLE SELLING"}<span>{rows.length}</span></div>
-            {rows.length ? rows.map(row => <div className="outlookRow" key={row.symbol}>
-              <div className="outlookName"><strong>{row.symbol}</strong><span className={row.confirmed ? "outlookConfirmed" : "outlookWatch"}>{row.confirmed ? `${direction} 3M BREAK` : "WATCH ONLY"}</span><b>{row.score}/4 clues</b></div>
-              <div className="outlookClues">{row.clues.map(clue => <span key={clue}>{clue}</span>)}</div>
-              <small className="outlookMeta">{row.sources.join(" + ")} · Missing: {row.missing.join(", ") || "none"}{row.articles[0] && <a href={row.articles[0].url} target="_blank" rel="noreferrer" title={row.articles[0].title}>Source ↗</a>}</small>
-            </div>) : <div className="deskEmpty">No article stock has enough {direction === "BUY" ? "buying" : "selling"} evidence yet.</div>}
-          </div>;
-        })}</div><div className="outlookColumn outlookPending"><div className="outlookTitle">NEEDS CONFIRMATION <span>{articleAwaiting}</span></div>
-          {articleOutlooks.filter(row => !row.direction).map(row => <div className="outlookRow" key={row.symbol}>
-            <div className="outlookName"><strong>{row.symbol}</strong><span className="outlookWatch">{row.lean ? `${row.lean} TILT · NOT CONFIRMED` : "NO CLEAR DIRECTION"}</span><b>{row.score}/4 clues</b></div>
-            {row.clues.length > 0 && <div className="outlookClues">{row.clues.map(clue => <span key={clue}>{clue}</span>)}</div>}
-            <small className="outlookMeta">{row.sources.join(" + ")} · Missing: {row.missing.join(", ") || "none"}{row.articles[0] && <a href={row.articles[0].url} target="_blank" rel="noreferrer" title={row.articles[0].title}>Source ↗</a>}</small>
-          </div>)}
-          {!articleAwaiting && <div className="deskEmpty">Every assessed article stock has a directional watch or a confirmed signal.</div>}
-        </div><p className="outlookFoot">All {articleOutlooks.length} matched article stocks are shown. A tilt needs more evidence before it becomes a directional watch; the four clues are not a probability or a trade recommendation.</p></>
-          : <div className="filingsEmpty">No same-day Moneycontrol or Upstox article has matched the scanner universe yet. The worker checks publisher pages every 15 minutes.</div>}
-      </section>
-      </details>
-
-      <section className="desk" aria-label="Scanner decision overview">
-        <div className="deskHead"><div><span className="deskKicker">TODAY AT A GLANCE</span><h2>Movement watch & confirmations</h2><p>Pre-market rows are watch candidates. Only a completed 5-minute break is a confirmed signal.</p></div><div className={health.status === "LIVE" ? "statusChip live" : "statusChip"}>{health.status === "LIVE" ? "● LIVE WORKER" : "● WORKER " + health.status}<small>Heartbeat {timeFmt(health.last_run_at)} IST</small></div></div>
-        <div className="deskGrid">
-          <div className="deskPanel"><div className="deskPanelTitle">PRE-MARKET WATCH <span>{preMarketRows.length} selected</span></div>{preMarketRows.length ? rankedPreMarketRows.slice(0, 4).map(row => <div className="deskItem" key={row.id}><div><b>{row.symbol}</b>{sectorBadge(row.symbol, row.movement_direction)}{articleBadge(row.symbol, row.snapshot_time)}<small>{row.movement_direction} · {row.aligned_snapshots}/{row.observed_snapshots} aligned snapshots</small></div><strong>{fmt(row.indicative_gap_pct)}%</strong></div>) : <div className="deskEmpty">No qualified watch candidates for this session.</div>}<div className="deskFoot">NSE snapshot {timeFmt(preMarketSnapshotTime)} IST · {preMarketSnapshotCount}/9 captured{preMarketSnapshotCount > 0 && !preMarketStudyComplete ? " · incomplete" : ""} · indicative only</div></div>
-          <div className="deskPanel"><div className="deskPanelTitle">ALIGNED CONFIRMATIONS <span>{preMarketConfirmedRows.length} matched</span></div>{preMarketConfirmedRows.length ? preMarketConfirmedRows.slice(0, 4).map(({signal,premarket}) => <div className="deskItem" key={signal.id}><div><b>{signal.symbol} <em className={signal.signal_type === "BUY" ? "up" : "down"}>{signal.signal_type}</em></b>{sectorBadge(signal.symbol, signal.signal_type)}{patternBadge(signal)}{articleBadge(signal.symbol, signal.signal_time)}<small>{signalClock(signal)} · pre-open {premarket.movement_direction}</small></div><strong>{fmt(signal.score,0)}</strong></div>) : <div className="deskEmpty">No pre-market candidate has an aligned confirmed signal yet.</div>}<div className="deskFoot">Agreement is context; it does not change the signal rule.</div></div>
-        </div>
-      </section>
-
-      <details className="collapsible">
-      <summary>Measured outcomes (30 days) — click to open</summary>
-      <section className="evidence" aria-label="Measured scanner outcomes"><div><span className="deskKicker">MEASURED OUTCOMES · LAST 30 DAYS</span><h2>Signal evidence</h2><p>Forward returns use completed 1-minute candles after confirmation. Scores rank setups, not win probabilities.</p></div>{performance ? <div className="evidenceStats"><div><b>{performance.complete}</b><span>complete / {performance.tracked} tracked</span></div><div><b>{performance.firstHit.target} / {performance.firstHit.stop}</b><span>target first / stop first</span></div><div><b>{performance.medianReturnPct["60"] == null ? "—" : `${performance.medianReturnPct["60"]}%`}</b><span>median 60-min directional return</span></div><div><b>{performance.firstHit.ambiguous}</b><span>ambiguous OHLC bars</span></div></div> : <div className="deskEmpty">Outcome history is not available yet.</div>}{performance && <div className="scoreBands"><b>Score bands · 60-min median</b>{performance.scoreBands.map(band => <span key={band.label}>{band.label}: {band.sample} signals · {band.medianReturn60Pct == null ? "—" : `${band.medianReturn60Pct}%`}</span>)}</div>}<small className="evidenceNote">{performance && !performance.sufficientSample ? "Small sample: wait for at least 30 completed, prospectively measured signals before judging accuracy." : "Historical rows without prospective candle tracking are excluded."}</small></section>
-      </details>
-
       <section className="toolbar">
         <div className="toolbarLeft">
           <div className="tabs">{(["ALL", "BUY", "SELL"] as const).map((item) => (
@@ -900,7 +852,7 @@ export default function Home() {
 
 
       <section className="confirmWrap" aria-label="Final buy confirmation">
-        <div className="confirmHead"><div><span className="deskKicker">FINAL CONFIRMATION</span><h2>Yahi BUY karna hai</h2><p>Scanner ke Top BUY me se sabse majboot 3, har ek ke saath confirmation checklist. Ye alag panel hai, neeche ka scanner jaisa hai waisa hi hai.</p></div></div>
+        <div className="confirmHead"><div><span className="deskKicker">FINAL CONFIRMATION</span><h2>BUY / SELL final checklist</h2><p>Har side ke top 3 stock. Entry tabhi jab dayein taraf BUY ya SELL likha ho; WAIT ka matlab abhi mat lo.</p></div></div>
         <div className={`confirmTone ${marketBear ? "bear" : breadth.label === "BROAD ADVANCE" ? "bull" : ""}`}>Market: <b>{breadth.label}</b> · {breadth.advances} up / {breadth.declines} down{breadth.ratio == null ? "" : ` (A:D ${breadth.ratio.toFixed(2)})`}{marketBear ? " — BUY par WAIT, SELL side dekho" : ""}</div>
         {confirmRows.length ? confirmRows.map((c, idx) => (
           <div className={`confirmRow ${c.verdict === "BUY" ? "go" : "wait"}`} key={c.symbol}>
@@ -982,6 +934,54 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <section className="openingDesk" aria-label="One-minute opening leaders and market breadth">
+        <div className="openingHead"><div><span className="deskKicker">OPENING ACTIVITY · 09:15 IST</span><h2>Daily movement shortlist</h2><p>Completed 1-minute candle, volume versus the previous session’s first 15 minutes, price action and sector context. Watch candidates only; confirmed signals stay separate.</p></div><span className="openingCount">{openingLeaders.length} selected</span></div>
+        <div className="openingContext">
+          <div className="breadthCard"><div className="openingContextTitle">MARKET BREADTH <span>{breadth.label}</span></div><div className="breadthNumbers"><b className="up">{breadth.advances}<small>UP</small></b><b>{breadth.unchanged}<small>FLAT</small></b><b className="down">{breadth.declines}<small>DOWN</small></b><b>{breadth.ratio == null ? "—" : fmt(breadth.ratio)}<small>A:D</small></b></div><div className="breadthBar"><i style={{width: breadth.covered ? `${breadth.advances / breadth.covered * 100}%` : "0%"}} /><em style={{width: breadth.covered ? `${breadth.declines / breadth.covered * 100}%` : "0%"}} /></div><small className="openingNote">{breadth.covered}/{breadth.universe || "—"} F&amp;O stocks with today’s quote · partial coverage is marked above</small></div>
+          <div className="rotationCard"><div className="openingContextTitle">SECTOR ROTATION <span>{rotatingSectors.length} mapped sectors</span></div>{rotatingSectors.length ? rotatingSectors.slice(0, 5).map((sector, index) => <div className="rotationRow" key={sector.sector}><span>{index + 1}. {sector.sector}</span><b className={sector.change >= 0 ? "up" : "down"}>{sector.change >= 0 ? "+" : ""}{fmt(sector.change)}%</b></div>) : <div className="deskEmpty">Sector quotes are not available yet.</div>}</div>
+        </div>
+        <div className="openingColumns">{(["EXPLOSIVE", "STRONG", "SPURT"] as const).map(tier => <div className="openingColumn" key={tier}><div className={`openingColumnTitle ${tier.toLowerCase()}`}>{tier}<span>{openingLeaders.filter(row => row.tier === tier).length}</span></div>{openingLeaders.filter(row => row.tier === tier).map(row => <div className="openingItem" key={row.symbol}><div className="openingItemTop"><strong>{row.symbol}</strong><b className={row.direction === "UP WATCH" ? "up" : "down"}>{row.direction === "UP WATCH" ? "↑" : "↓"} {row.score}</b></div><div className="openingItemTags"><span>{row.volumeMultiple.toFixed(1)}× volume</span><span>{row.direction}</span><span>Gap {row.gapPct >= 0 ? "+" : ""}{fmt(row.gapPct)}%</span></div><p>{row.reasons.slice(1).join(" · ")}</p>{row.sectorLabel && <small className="openingSector">{row.sectorLabel}</small>}{articleBadge(row.symbol, row.openingCloseAt)}{row.direction === "UP WATCH" && comboBadge(row.symbol)}{row.direction === "UP WATCH" && row.gapPct >= 2 && !row.confirmed && !comboOf(row.symbol) && <small className="openingSector" title="PT PDH close-break pe chalta hai: gap 2% se upar khulne par PT / A+ aane ki umeed kam">gap-up: PT/A+ kam aata hai, yahi list dekho</small>}{row.confirmed && <small className="openingConfirmed">3M {row.direction === "UP WATCH" ? "BUY" : "SELL"} CONFIRMED</small>}</div>)}{openingLeaders.every(row => row.tier !== tier) && <div className="deskEmpty">No qualified stocks in this tier.</div>}</div>)}</div>
+        <small className="openingNote openingFooter">Minimum: 3× relative opening volume, 35% candle body, directional close near the candle edge and 0.5% move from previous close. Gap-led exception: ≥2% same-direction gap, ≥10× volume, ≥30% body and ≥65% directional close. Scores rank observed setups, not future returns. Volume alone cannot identify institutional buying.</small>
+      </section>
+
+      <details className="collapsible">
+      <summary>Article watch (Buying &amp; selling) — click to open</summary>
+      <section className="filingsPanel" aria-label="Daily article stock movement outlook">
+        <div className="filingsHead"><div><span className="deskKicker">TODAY’S ARTICLE STOCKS · MONEYCONTROL + UPSTOX</span><h2>Buying &amp; selling watch</h2><p>All article stocks in the F&amp;O scanner universe are checked against pre-market, opening volume and price, sector, and timely news/OI. Only the scanner’s 5-minute rule confirms a signal.</p></div><span className="filingsCount">{articleOutlooks.length} stocks assessed</span></div>
+        {articleOutlooks.length ? <><div className="outlookGrid">{(["BUY", "SELL"] as const).map(direction => {
+          const rows = articleOutlooks.filter(row => row.direction === direction);
+          return <div className="outlookColumn" key={direction}><div className={`outlookTitle ${direction === "BUY" ? "up" : "down"}`}>{direction === "BUY" ? "POSSIBLE BUYING" : "POSSIBLE SELLING"}<span>{rows.length}</span></div>
+            {rows.length ? rows.map(row => <div className="outlookRow" key={row.symbol}>
+              <div className="outlookName"><strong>{row.symbol}</strong><span className={row.confirmed ? "outlookConfirmed" : "outlookWatch"}>{row.confirmed ? `${direction} 3M BREAK` : "WATCH ONLY"}</span><b>{row.score}/4 clues</b></div>
+              <div className="outlookClues">{row.clues.map(clue => <span key={clue}>{clue}</span>)}</div>
+              <small className="outlookMeta">{row.sources.join(" + ")} · Missing: {row.missing.join(", ") || "none"}{row.articles[0] && <a href={row.articles[0].url} target="_blank" rel="noreferrer" title={row.articles[0].title}>Source ↗</a>}</small>
+            </div>) : <div className="deskEmpty">No article stock has enough {direction === "BUY" ? "buying" : "selling"} evidence yet.</div>}
+          </div>;
+        })}</div><div className="outlookColumn outlookPending"><div className="outlookTitle">NEEDS CONFIRMATION <span>{articleAwaiting}</span></div>
+          {articleOutlooks.filter(row => !row.direction).map(row => <div className="outlookRow" key={row.symbol}>
+            <div className="outlookName"><strong>{row.symbol}</strong><span className="outlookWatch">{row.lean ? `${row.lean} TILT · NOT CONFIRMED` : "NO CLEAR DIRECTION"}</span><b>{row.score}/4 clues</b></div>
+            {row.clues.length > 0 && <div className="outlookClues">{row.clues.map(clue => <span key={clue}>{clue}</span>)}</div>}
+            <small className="outlookMeta">{row.sources.join(" + ")} · Missing: {row.missing.join(", ") || "none"}{row.articles[0] && <a href={row.articles[0].url} target="_blank" rel="noreferrer" title={row.articles[0].title}>Source ↗</a>}</small>
+          </div>)}
+          {!articleAwaiting && <div className="deskEmpty">Every assessed article stock has a directional watch or a confirmed signal.</div>}
+        </div><p className="outlookFoot">All {articleOutlooks.length} matched article stocks are shown. A tilt needs more evidence before it becomes a directional watch; the four clues are not a probability or a trade recommendation.</p></>
+          : <div className="filingsEmpty">No same-day Moneycontrol or Upstox article has matched the scanner universe yet. The worker checks publisher pages every 15 minutes.</div>}
+      </section>
+      </details>
+
+      <section className="desk" aria-label="Scanner decision overview">
+        <div className="deskHead"><div><span className="deskKicker">TODAY AT A GLANCE</span><h2>Movement watch & confirmations</h2><p>Pre-market rows are watch candidates. Only a completed 5-minute break is a confirmed signal.</p></div><div className={health.status === "LIVE" ? "statusChip live" : "statusChip"}>{health.status === "LIVE" ? "● LIVE WORKER" : "● WORKER " + health.status}<small>Heartbeat {timeFmt(health.last_run_at)} IST</small></div></div>
+        <div className="deskGrid">
+          <div className="deskPanel"><div className="deskPanelTitle">PRE-MARKET WATCH <span>{preMarketRows.length} selected</span></div>{preMarketRows.length ? rankedPreMarketRows.slice(0, 4).map(row => <div className="deskItem" key={row.id}><div><b>{row.symbol}</b>{sectorBadge(row.symbol, row.movement_direction)}{articleBadge(row.symbol, row.snapshot_time)}<small>{row.movement_direction} · {row.aligned_snapshots}/{row.observed_snapshots} aligned snapshots</small></div><strong>{fmt(row.indicative_gap_pct)}%</strong></div>) : <div className="deskEmpty">No qualified watch candidates for this session.</div>}<div className="deskFoot">NSE snapshot {timeFmt(preMarketSnapshotTime)} IST · {preMarketSnapshotCount}/9 captured{preMarketSnapshotCount > 0 && !preMarketStudyComplete ? " · incomplete" : ""} · indicative only</div></div>
+          <div className="deskPanel"><div className="deskPanelTitle">ALIGNED CONFIRMATIONS <span>{preMarketConfirmedRows.length} matched</span></div>{preMarketConfirmedRows.length ? preMarketConfirmedRows.slice(0, 4).map(({signal,premarket}) => <div className="deskItem" key={signal.id}><div><b>{signal.symbol} <em className={signal.signal_type === "BUY" ? "up" : "down"}>{signal.signal_type}</em></b>{sectorBadge(signal.symbol, signal.signal_type)}{patternBadge(signal)}{articleBadge(signal.symbol, signal.signal_time)}<small>{signalClock(signal)} · pre-open {premarket.movement_direction}</small></div><strong>{fmt(signal.score,0)}</strong></div>) : <div className="deskEmpty">No pre-market candidate has an aligned confirmed signal yet.</div>}<div className="deskFoot">Agreement is context; it does not change the signal rule.</div></div>
+        </div>
+      </section>
+
+      <details className="collapsible">
+      <summary>Measured outcomes (30 days) — click to open</summary>
+      <section className="evidence" aria-label="Measured scanner outcomes"><div><span className="deskKicker">MEASURED OUTCOMES · LAST 30 DAYS</span><h2>Signal evidence</h2><p>Forward returns use completed 1-minute candles after confirmation. Scores rank setups, not win probabilities.</p></div>{performance ? <div className="evidenceStats"><div><b>{performance.complete}</b><span>complete / {performance.tracked} tracked</span></div><div><b>{performance.firstHit.target} / {performance.firstHit.stop}</b><span>target first / stop first</span></div><div><b>{performance.medianReturnPct["60"] == null ? "—" : `${performance.medianReturnPct["60"]}%`}</b><span>median 60-min directional return</span></div><div><b>{performance.firstHit.ambiguous}</b><span>ambiguous OHLC bars</span></div></div> : <div className="deskEmpty">Outcome history is not available yet.</div>}{performance && <div className="scoreBands"><b>Score bands · 60-min median</b>{performance.scoreBands.map(band => <span key={band.label}>{band.label}: {band.sample} signals · {band.medianReturn60Pct == null ? "—" : `${band.medianReturn60Pct}%`}</span>)}</div>}<small className="evidenceNote">{performance && !performance.sufficientSample ? "Small sample: wait for at least 30 completed, prospectively measured signals before judging accuracy." : "Historical rows without prospective candle tracking are excluded."}</small></section>
+      </details>
 
       <details className="detailGroup"><summary>Explore detailed studies <span>Hot stocks · technical watch · pre-market · cross-section</span></summary>
       <section className="watchlistWrap hotStocksWrap">
@@ -1183,18 +1183,18 @@ export default function Home() {
       <footer><span>Prime Scanner · NSE F&O universe · 5-minute engine</span><span>{lastRefresh ? "Updated " + lastRefresh.toLocaleTimeString("en-IN") : "Connecting…"}</span></footer>
 
       <style jsx>{`
-        .patternFilter { display:flex; flex-direction:column; gap:5px; color:#9bb1cd; font-size:10px; font-weight:700; }
+        .patternFilter { display:flex; flex-direction:column; gap:5px; color:#9bb1cd; font-size:11px; font-weight:700; }
         .patternFilter select { background:#0d1d30; color:#d5e8ff; border:1px solid #34506d; border-radius:8px; padding:9px 12px; min-width:215px; font-size:12px; }
         .filterExplanation { max-width:1680px; margin:0 auto 14px; color:#95aec9; font-size:11px; line-height:1.6; }
         .contextGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; padding:16px; max-height:620px; overflow:auto; }
         .contextCard { padding:15px; background:#0b1626; border:1px solid #29415d; border-radius:12px; margin-bottom:12px; min-width:0; }
         .contextTitle { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:8px; }
         .contextTitle strong { font-size:15px; color:#e6efff; } .contextTitle span { color:#82d7c0; font-size:11px; }
-        .contextCard p { font-size:11px; color:#a6b8d1; line-height:1.6; margin:8px 0; } .contextCard small { font-size:10px; color:#8eabc5; }
-        .contextTags { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; } .contextTags b,.contextTags>span { border:1px solid #2c4763; background:#12263a; padding:5px 7px; border-radius:5px; color:#b9d7ed; font-size:10px; }
+        .contextCard p { font-size:11px; color:#a6b8d1; line-height:1.6; margin:8px 0; } .contextCard small { font-size:11px; color:#8eabc5; }
+        .contextTags { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; } .contextTags b,.contextTags>span { border:1px solid #2c4763; background:#12263a; padding:5px 7px; border-radius:5px; color:#b9d7ed; font-size:11px; }
         .patternCell { min-width:230px; max-width:320px; white-space:normal; }
         .patternCell :global(small) { display:block; margin:4px 0; font-size:11px; line-height:1.5; }
-        :global(.sectorSupport) { display:block; font-size:10px; margin-top:5px; color:#8da0b9; } :global(.sectorSupport.supported) { color:#f5ce79; font-weight:800; padding:4px 7px; border:1px solid #6a562c; border-radius:5px; background:#302719; width:fit-content; }
+        :global(.sectorSupport) { display:block; font-size:11px; margin-top:5px; color:#8da0b9; } :global(.sectorSupport.supported) { color:#f5ce79; font-weight:800; padding:4px 7px; border:1px solid #6a562c; border-radius:5px; background:#302719; width:fit-content; }
         .contextNews a { display:block; margin:8px 0; font-size:11px; line-height:1.5; color:#88c9f5; } .contextNews small { display:block; }
         @media(max-width:700px) { .contextGrid {grid-template-columns:1fr;} }
         .openingDesk { max-width:1680px; margin:0 auto 14px; padding:18px; border:1px solid #2b4659; border-radius:16px; background:linear-gradient(135deg,#102c35,#0c1726 48%,#101c2b); }
@@ -1206,13 +1206,13 @@ export default function Home() {
         .breadthCard,.rotationCard,.openingColumn { background:#0a1623; border:1px solid #274055; border-radius:11px; overflow:hidden; }
         .breadthCard,.rotationCard { padding:12px 14px; }
         .openingContextTitle { display:flex; justify-content:space-between; gap:8px; color:#dce9f4; font-size:11px; font-weight:800; letter-spacing:.5px; }
-        .openingContextTitle span { color:#80cbb8; font-size:10px; letter-spacing:0; }
+        .openingContextTitle span { color:#80cbb8; font-size:11px; letter-spacing:0; }
         .breadthNumbers { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:13px 0; }
-        .breadthNumbers b { font-size:20px; } .breadthNumbers small { display:block; color:#8fa7b8; font-size:10px; font-weight:600; }
+        .breadthNumbers b { font-size:20px; } .breadthNumbers small { display:block; color:#8fa7b8; font-size:11px; font-weight:600; }
         .openingDesk .up { color:#55d9a6; } .openingDesk .down { color:#ff7e93; }
         .breadthBar { display:flex; justify-content:space-between; height:7px; border-radius:8px; background:#324257; overflow:hidden; }
         .breadthBar i { background:#2dc58f; } .breadthBar em { background:#ed677c; }
-        .openingNote { display:block; margin-top:9px; color:#829aaf; font-size:10px; line-height:1.5; }
+        .openingNote { display:block; margin-top:9px; color:#829aaf; font-size:11px; line-height:1.5; }
         .rotationRow { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px solid #1f3345; color:#bfcfe1; font-size:11px; }
         .rotationRow:first-of-type { margin-top:8px; } .rotationRow b { white-space:nowrap; }
         .openingColumns { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
@@ -1223,8 +1223,8 @@ export default function Home() {
         .openingItemTop { display:flex; justify-content:space-between; align-items:center; gap:10px; }
         .openingItemTop strong { font-size:13px; color:#f1f7ff; } .openingItemTop b { font-size:13px; }
         .openingItemTags { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
-        .openingItemTags span,.openingSector,.openingConfirmed { display:inline-block; padding:4px 6px; border:1px solid #345167; border-radius:5px; color:#a9c1d5; font-size:10px; }
-        .openingItem p { margin:8px 0 0; color:#8fa8bd; font-size:10px; }
+        .openingItemTags span,.openingSector,.openingConfirmed { display:inline-block; padding:4px 6px; border:1px solid #345167; border-radius:5px; color:#a9c1d5; font-size:11px; }
+        .openingItem p { margin:8px 0 0; color:#8fa8bd; font-size:11px; }
         .openingSector { margin:7px 5px 0 0; border-color:#497b60; color:#8fe4ae; }
         .openingConfirmed { margin:7px 0 0; border-color:#496993; color:#a9ccff; }
         .openingFooter { margin-top:13px; }
@@ -1244,45 +1244,45 @@ export default function Home() {
         .outlookName { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
         .outlookName strong { margin-right:auto; color:#e6f2ff; font-size:13px; }
         .outlookName b { color:#a9c9df; font-size:11px; font-variant-numeric:tabular-nums; }
-        .outlookConfirmed,.outlookWatch { padding:3px 6px; border-radius:5px; font-size:9px; font-weight:900; letter-spacing:.3px; }
+        .outlookConfirmed,.outlookWatch { padding:3px 6px; border-radius:5px; font-size:11px; font-weight:900; letter-spacing:.3px; }
         .outlookConfirmed { border:1px solid #478e74; color:#65e3b1; background:#12362b; }
         .outlookWatch { border:1px solid #49647e; color:#a7c3dd; background:#15283b; }
         .outlookClues { display:flex; flex-wrap:wrap; gap:5px; margin:7px 0 5px; }
-        .outlookClues span { padding:3px 6px; border:1px solid #37625f; border-radius:5px; color:#9de0c5; font-size:9px; }
-        .outlookMeta { display:block; color:#8199af; font-size:9px; line-height:1.4; }
+        .outlookClues span { padding:3px 6px; border:1px solid #37625f; border-radius:5px; color:#9de0c5; font-size:11px; }
+        .outlookMeta { display:block; color:#8199af; font-size:11px; line-height:1.4; }
         .outlookMeta a { float:right; margin-left:8px; color:#89c9ef; text-decoration:none; }
         .outlookMeta a:hover { text-decoration:underline; }
-        .outlookFoot { margin:10px 0 0; color:#91a9c2; font-size:10px; }
+        .outlookFoot { margin:10px 0 0; color:#91a9c2; font-size:11px; }
         .filingsEmpty { padding:18px; border:1px dashed #304963; border-radius:10px; color:#91a9c2; font-size:12px; }
-        .filingTag { display:inline-flex; align-items:center; margin:5px 5px 0 0; padding:4px 7px; border:1px solid #7b6631; border-radius:6px; background:#3d3217; color:#ffdb78 !important; font-size:9px !important; font-weight:900 !important; letter-spacing:.35px; line-height:1.25; text-decoration:none; white-space:nowrap; }
+        .filingTag { display:inline-flex; align-items:center; margin:5px 5px 0 0; padding:4px 7px; border:1px solid #7b6631; border-radius:6px; background:#3d3217; color:#ffdb78 !important; font-size:11px !important; font-weight:900 !important; letter-spacing:.35px; line-height:1.25; text-decoration:none; white-space:nowrap; }
         .filingTag:hover { border-color:#ffd36b; background:#59471b; color:#fff0bf !important; }
         .desk,.evidence,.detailGroup { max-width:1680px; margin:0 auto 14px; border:1px solid #24364d; border-radius:16px; background:#0c1624; overflow:hidden; }
         .desk { padding:18px; background:linear-gradient(140deg,#10213a,#0b1523 50%,#10192a); }
         .deskHead { display:flex; justify-content:space-between; gap:18px; align-items:flex-start; margin-bottom:16px; }
-        .deskKicker { color:#5dd4b0; font-size:10px; font-weight:800; letter-spacing:1.5px; }
+        .deskKicker { color:#5dd4b0; font-size:11px; font-weight:800; letter-spacing:1.5px; }
         .desk h2,.evidence h2 { margin:5px 0; font-size:21px; letter-spacing:-.5px; }
         .desk p,.evidence p { margin:0; color:#9baec8; font-size:12px; line-height:1.5; }
         .statusChip { border:1px solid #765c2e; background:#302719; color:#f0bd65; border-radius:9px; padding:10px 12px; font-size:11px; font-weight:800; white-space:nowrap; }
         .statusChip.live { border-color:#22644d; background:#0e2b23; color:#5de1aa; }
-        .statusChip small { display:block; margin-top:3px; color:#a8b7ca; font-size:10px; font-weight:500; }
+        .statusChip small { display:block; margin-top:3px; color:#a8b7ca; font-size:11px; font-weight:500; }
         .deskGrid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
         .deskPanel { border:1px solid #253952; border-radius:11px; background:#0a1320; overflow:hidden; }
         .deskPanelTitle { display:flex; justify-content:space-between; padding:11px 13px; background:#142238; color:#dce8f7; font-size:11px; font-weight:800; letter-spacing:.5px; }
         .deskPanelTitle span { color:#91a6c1; font-weight:600; letter-spacing:0; }
         .deskItem { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 13px; border-top:1px solid #1b2c42; }
         .deskItem b { color:#f0f5fb; font-size:13px; } .deskItem small { display:block; margin-top:3px; color:#97a9be; font-size:11px; } .deskItem strong { color:#d9e9fb; font-size:13px; }
-        .deskItem em { font-size:10px; font-style:normal; margin-left:5px; } .deskItem em.up { color:#54dbaa; } .deskItem em.down { color:#ff8292; }
-        .deskFoot { padding:10px 13px; color:#8396af; font-size:10px; border-top:1px solid #1b2c42; }
+        .deskItem em { font-size:11px; font-style:normal; margin-left:5px; } .deskItem em.up { color:#54dbaa; } .deskItem em.down { color:#ff8292; }
+        .deskFoot { padding:10px 13px; color:#8396af; font-size:11px; border-top:1px solid #1b2c42; }
         .deskEmpty { padding:18px 13px; color:#93a5bc; font-size:12px; }
         .evidence { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:14px; padding:17px 18px; }
         .evidenceStats { display:grid; grid-template-columns:repeat(4,minmax(105px,1fr)); gap:8px; }
         .evidenceStats div { padding:9px 10px; border:1px solid #263b54; border-radius:9px; background:#111e30; }
-        .evidenceStats b { display:block; color:#e9f3ff; font-size:17px; } .evidenceStats span { display:block; color:#95a9c2; font-size:10px; }
-        .scoreBands { display:flex; flex-wrap:wrap; gap:8px; flex-basis:100%; align-items:center; color:#9aafc8; font-size:10px; } .scoreBands b { color:#dce9f8; } .scoreBands span { border:1px solid #2a4059; border-radius:6px; padding:5px 7px; }
-        .evidenceNote { flex-basis:100%; color:#8ea0b7; font-size:10px; }
+        .evidenceStats b { display:block; color:#e9f3ff; font-size:17px; } .evidenceStats span { display:block; color:#95a9c2; font-size:11px; }
+        .scoreBands { display:flex; flex-wrap:wrap; gap:8px; flex-basis:100%; align-items:center; color:#9aafc8; font-size:11px; } .scoreBands b { color:#dce9f8; } .scoreBands span { border:1px solid #2a4059; border-radius:6px; padding:5px 7px; }
+        .evidenceNote { flex-basis:100%; color:#8ea0b7; font-size:11px; }
         .detailGroup { border-color:#263952; } .detailGroup summary { display:flex; align-items:center; justify-content:space-between; gap:12px; cursor:pointer; padding:15px 18px; color:#e7f1fc; font-size:13px; font-weight:800; list-style:none; }
         .detailGroup summary::-webkit-details-marker { display:none; } .detailGroup summary::after { content:"＋"; color:#83a5cf; } .detailGroup[open] summary::after { content:"−"; }
-        .detailGroup summary span { margin-left:auto; color:#8ba0b9; font-size:10px; font-weight:500; }
+        .detailGroup summary span { margin-left:auto; color:#8ba0b9; font-size:11px; font-weight:500; }
         .detailGroup .watchlistWrap,.detailGroup .tableWrap { margin:10px; max-width:none; }
         * { box-sizing: border-box; }
         .page { min-height:100vh; padding:26px 28px 18px; background:radial-gradient(circle at 50% -20%,#12203a 0,#080d16 38%,#060a11 100%); color:#e8edf5; font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
@@ -1290,25 +1290,25 @@ export default function Home() {
         .header { display:flex; align-items:center; justify-content:space-between; gap:24px; margin-bottom:22px; }
         .brandRow { display:flex; align-items:center; gap:12px; }
         .logoMark { width:38px; height:38px; border-radius:10px; display:grid; place-items:center; background:linear-gradient(135deg,#1d7cff,#35d49a); color:white; font-weight:900; box-shadow:0 8px 24px rgba(29,124,255,.25); }
-        .eyebrow { color:#7e8da5; font-size:10px; letter-spacing:2.2px; font-weight:800; }
+        .eyebrow { color:#7e8da5; font-size:11px; letter-spacing:2.2px; font-weight:800; }
         h1 { margin:2px 0 2px; font-size:30px; letter-spacing:-1.1px; line-height:1.1; }
         p { margin:9px 0 0 50px; color:#7e8da5; font-size:12px; }
         .headerRight { display:flex; align-items:center; gap:12px; }
-        .marketBadge,.modePill { display:flex; align-items:center; gap:7px; border:1px solid #223149; background:rgba(13,21,34,.82); border-radius:999px; padding:9px 12px; color:#aebbd0; font-size:10px; font-weight:800; letter-spacing:.5px; }
+        .marketBadge,.modePill { display:flex; align-items:center; gap:7px; border:1px solid #223149; background:rgba(13,21,34,.82); border-radius:999px; padding:9px 12px; color:#aebbd0; font-size:11px; font-weight:800; letter-spacing:.5px; }
         .pulse,.greenDot { width:7px; height:7px; border-radius:50%; background:#28d486; box-shadow:0 0 12px rgba(40,212,134,.8); }
         .refreshText { color:#64748a; font-size:11px; } .refreshText b { color:#a9b6c9; }
         .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:18px; }
         .card { position:relative; overflow:hidden; background:linear-gradient(180deg,rgba(16,26,42,.96),rgba(10,17,28,.96)); border:1px solid #1d2a3d; border-radius:14px; padding:15px 17px; box-shadow:0 12px 30px rgba(0,0,0,.16); }
         .card:after { content:""; position:absolute; right:-25px; bottom:-45px; width:100px; height:100px; border-radius:50%; background:rgba(72,113,180,.07); }
-        .cardTop { display:flex; justify-content:space-between; align-items:center; color:#72829a; font-size:10px; font-weight:800; letter-spacing:.8px; }
-        .miniIcon { color:#52647e; font-size:14px; } .card strong { display:block; margin-top:8px; font-size:29px; letter-spacing:-1px; } .card small { display:block; margin-top:3px; color:#64748a; font-size:10px; }
+        .cardTop { display:flex; justify-content:space-between; align-items:center; color:#72829a; font-size:11px; font-weight:800; letter-spacing:.8px; }
+        .miniIcon { color:#52647e; font-size:14px; } .card strong { display:block; margin-top:8px; font-size:29px; letter-spacing:-1px; } .card small { display:block; margin-top:3px; color:#64748a; font-size:11px; }
         .card.buy strong,.buyText { color:#31d58a; } .card.sell strong,.sellText { color:#ff6680; }
         .toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
         .toolbarLeft { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
         .tabs { display:flex; gap:5px; padding:4px; border:1px solid #1b283a; background:#0a111c; border-radius:10px; }
-        .tab { border:0; background:transparent; color:#738299; padding:8px 12px; border-radius:7px; cursor:pointer; font-size:10px; font-weight:800; letter-spacing:.3px; }
+        .tab { border:0; background:transparent; color:#738299; padding:8px 12px; border-radius:7px; cursor:pointer; font-size:11px; font-weight:800; letter-spacing:.3px; }
         .tab:hover { color:#cbd5e4; } .tab.active { background:#1a2941; color:#f5f8fc; box-shadow:inset 0 0 0 1px #304665; }
-        .modePill { padding:8px 11px; font-size:9px; }
+        .modePill { padding:8px 11px; font-size:11px; }
         .searchBox { display:flex; align-items:center; gap:8px; width:280px; border:1px solid #223149; background:#0b1320; border-radius:9px; padding:0 11px; color:#63738b; }
         .searchBox span { font-size:18px; } .searchBox input { width:100%; border:0; outline:0; background:transparent; color:#dbe3ef; padding:9px 0; font-size:11px; } .searchBox input::placeholder { color:#53627a; }
         .error { margin-bottom:12px; padding:11px 14px; background:#2a151d; color:#ff9bac; border:1px solid #592733; border-radius:9px; font-size:12px; }
@@ -1329,79 +1329,79 @@ export default function Home() {
         .selectorWrap { max-width:1680px; margin:0 auto 12px; overflow:hidden; border:1px solid #1c293b; border-radius:14px; background:rgba(10,17,28,.96); box-shadow:0 12px 32px rgba(0,0,0,.16); }
         .selectorHead { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:13px 16px; border-bottom:1px solid #1b2739; background:linear-gradient(180deg,#101a2a,#0c1421); }
         .selectorHead strong { display:block; color:#e7edf6; font-size:12px; letter-spacing:.8px; }
-        .selectorHead span { display:block; margin-top:3px; color:#65758d; font-size:9px; }
-        .selectorNote { color:#71829a; font-size:9px; white-space:nowrap; }
+        .selectorHead span { display:block; margin-top:3px; color:#65758d; font-size:11px; }
+        .selectorNote { color:#71829a; font-size:11px; white-space:nowrap; }
         .selectorGrid { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:#1b2739; }
         .selectorPanel { background:#0b131f; min-width:0; }
-        .selectorPanelTitle { display:flex; justify-content:space-between; align-items:center; padding:9px 13px; color:#71829a; font-size:9px; font-weight:800; letter-spacing:.7px; }
-        .selectorPanelTitle b { color:#9eabc0; font-size:9px; }
+        .selectorPanelTitle { display:flex; justify-content:space-between; align-items:center; padding:9px 13px; color:#71829a; font-size:11px; font-weight:800; letter-spacing:.7px; }
+        .selectorPanelTitle b { color:#9eabc0; font-size:11px; }
         .selectorRow { display:grid; grid-template-columns:28px minmax(105px,160px) 1fr 75px; gap:9px; align-items:center; padding:9px 12px; border-top:1px solid #162233; }
-        .selectorRank { width:23px; height:23px; display:grid; place-items:center; border-radius:6px; background:#141f2e; color:#9eabc0; font-size:9px; font-weight:900; }
-        .selectorSymbol strong { display:block; color:#edf2f8; font-size:10px; }
-        .selectorSymbol small { display:block; margin-top:2px; color:#61728a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:8px; }
+        .selectorRank { width:23px; height:23px; display:grid; place-items:center; border-radius:6px; background:#141f2e; color:#9eabc0; font-size:11px; font-weight:900; }
+        .selectorSymbol strong { display:block; color:#edf2f8; font-size:11px; }
+        .selectorSymbol small { display:block; margin-top:2px; color:#61728a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
         .selectorReasons { display:flex; flex-wrap:wrap; gap:4px; }
-        .selectorReasons span { padding:3px 5px; border:1px solid #25354b; border-radius:4px; background:#111b29; color:#8394ab; font-size:8px; white-space:nowrap; }
+        .selectorReasons span { padding:3px 5px; border:1px solid #25354b; border-radius:4px; background:#111b29; color:#8394ab; font-size:11px; white-space:nowrap; }
         .selectorReasons .alignmentChip { color:#61e5b3; border-color:#1e6048; background:#0d291f; }
         .alignmentCell { min-width:210px; max-width:300px; }
         .alignmentCell strong { color:#61e5b3; font-size:11px; }
         .alignmentCell div { display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; }
-        .alignmentCell div span { color:#b2d8c9; border:1px solid #244e42; border-radius:4px; padding:2px 4px; font-size:9px; }
-        .alignmentCell small { display:block; color:#71829a; font-size:8px; margin-top:4px; }
+        .alignmentCell div span { color:#b2d8c9; border:1px solid #244e42; border-radius:4px; padding:2px 4px; font-size:11px; }
+        .alignmentCell small { display:block; color:#71829a; font-size:11px; margin-top:4px; }
         .selectorScore { display:grid; place-items:center; min-width:35px; padding:5px 4px; border-radius:6px; font-size:11px; font-weight:900; }
         .buyScore { color:#3cdda0; background:#0d291f; border:1px solid #1e6048; }
         .sellScore { color:#ff7189; background:#2a151c; border:1px solid #63303d; }
-        .selectorEmpty { padding:17px 13px; color:#596a82; font-size:9px; }
+        .selectorEmpty { padding:17px 13px; color:#596a82; font-size:11px; }
         .watchlistWrap { max-width:1680px; margin:0 auto 12px; overflow:hidden; border:1px solid #1c293b; border-radius:14px; background:rgba(10,17,28,.96); box-shadow:0 12px 32px rgba(0,0,0,.16); }
         .watchlistHead { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:13px 16px; border-bottom:1px solid #1b2739; background:linear-gradient(180deg,#101a2a,#0c1421); }
         .watchlistHead strong { display:block; color:#e7edf6; font-size:12px; letter-spacing:.8px; }
-        .watchlistHead span { display:block; margin-top:3px; color:#65758d; font-size:9px; }
-        .watchlistBadge { color:#aebbd0; background:#111d2d; border:1px solid #263850; border-radius:999px; padding:5px 9px; font-size:9px; font-weight:800; }
+        .watchlistHead span { display:block; margin-top:3px; color:#65758d; font-size:11px; }
+        .watchlistBadge { color:#aebbd0; background:#111d2d; border:1px solid #263850; border-radius:999px; padding:5px 9px; font-size:11px; font-weight:800; }
         .watchSingle { background:#0b131f; }
         .hotSingle { background:#0b131f; }
         .hotRow { display:grid; grid-template-columns:28px minmax(110px,170px) minmax(300px,1.1fr) minmax(300px,1.6fr) 42px; gap:9px; align-items:center; padding:10px 12px; border-top:1px solid #162233; }
         .hotMetrics { display:flex; flex-wrap:wrap; gap:4px; }
-        .hotMetrics span { padding:3px 5px; border:1px solid #25354b; border-radius:4px; background:#111b29; color:#8394ab; font-size:8px; white-space:nowrap; }
-        .hotNews { min-width:0; overflow:hidden; color:#7e8fa7; font-size:8px; }
+        .hotMetrics span { padding:3px 5px; border:1px solid #25354b; border-radius:4px; background:#111b29; color:#8394ab; font-size:11px; white-space:nowrap; }
+        .hotNews { min-width:0; overflow:hidden; color:#7e8fa7; font-size:11px; }
         .hotNews span,.hotNews small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .hotNews small { margin-top:4px; color:#52647d; font-size:7px; }
-        .watchDirection { font-size:9px; font-weight:900; letter-spacing:.5px; }
+        .hotNews small { margin-top:4px; color:#52647d; font-size:11px; }
+        .watchDirection { font-size:11px; font-weight:900; letter-spacing:.5px; }
         .watchPanel { background:#0b131f; min-width:0; }
-        .watchPanelTitle { display:flex; justify-content:space-between; padding:9px 13px; color:#71829a; font-size:9px; font-weight:800; letter-spacing:.7px; }
+        .watchPanelTitle { display:flex; justify-content:space-between; padding:9px 13px; color:#71829a; font-size:11px; font-weight:800; letter-spacing:.7px; }
         .watchPanelTitle b { color:#9eabc0; }
         .watchRow { display:grid; grid-template-columns:28px minmax(110px,170px) 55px 1fr 42px; gap:9px; align-items:center; padding:9px 12px; border-top:1px solid #162233; }
-        .watchRank { width:23px; height:23px; display:grid; place-items:center; border-radius:6px; background:#141f2e; color:#9eabc0; font-size:9px; font-weight:900; }
-        .watchSymbol strong { display:block; color:#edf2f8; font-size:10px; }
-        .watchSymbol small { display:block; margin-top:2px; color:#61728a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:8px; }
+        .watchRank { width:23px; height:23px; display:grid; place-items:center; border-radius:6px; background:#141f2e; color:#9eabc0; font-size:11px; font-weight:900; }
+        .watchSymbol strong { display:block; color:#edf2f8; font-size:11px; }
+        .watchSymbol small { display:block; margin-top:2px; color:#61728a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
         .watchReasons { display:flex; flex-wrap:wrap; gap:4px; }
-        .watchReasons span { padding:3px 5px; border:1px solid #25354b; border-radius:4px; background:#111b29; color:#8394ab; font-size:8px; white-space:nowrap; }
+        .watchReasons span { padding:3px 5px; border:1px solid #25354b; border-radius:4px; background:#111b29; color:#8394ab; font-size:11px; white-space:nowrap; }
         .watchScore { display:grid; place-items:center; min-width:35px; padding:5px 4px; border-radius:6px; color:#d8e2ef; background:#151f2e; border:1px solid #2a3a51; font-size:11px; font-weight:900; }
         .watchPanel.buyPanel .watchScore { color:#3cdda0; background:#0d291f; border-color:#1e6048; }
         .watchPanel.sellPanel .watchScore { color:#ff7189; background:#2a151c; border-color:#63303d; }
-        .watchEmpty { padding:17px 13px; color:#596a82; font-size:9px; }
+        .watchEmpty { padding:17px 13px; color:#596a82; font-size:11px; }
         .tableWrap { overflow:hidden; background:rgba(10,17,28,.96); border:1px solid #1c293b; border-radius:14px; box-shadow:0 16px 45px rgba(0,0,0,.2); }
         .tableHead { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #1b2739; background:linear-gradient(180deg,#101a2a,#0c1421); }
-        .tableHead strong { display:block; font-size:13px; color:#e5ebf4; } .tableHead span { color:#66768e; font-size:10px; margin-left:9px; }
-        .legend { display:flex; gap:14px; color:#687890; font-size:10px; } .legend i { display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:5px; } .legendBuy { background:#31d58a; } .legendSell { background:#ff6680; }
+        .tableHead strong { display:block; font-size:13px; color:#e5ebf4; } .tableHead span { color:#66768e; font-size:11px; margin-left:9px; }
+        .legend { display:flex; gap:14px; color:#687890; font-size:11px; } .legend i { display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:5px; } .legendBuy { background:#31d58a; } .legendSell { background:#ff6680; }
         .tableScroll { overflow:auto; max-height:calc(100vh - 330px); scrollbar-width:thin; scrollbar-color:#26364e #0a111b; }
         table { width:100%; border-collapse:separate; border-spacing:0; min-width:1200px; }
-        th { position:sticky; top:0; z-index:2; background:#0d1725; border-bottom:1px solid #26354b; color:#6f8098; font-size:9px; text-align:left; letter-spacing:.65px; padding:10px 11px; white-space:nowrap; }
+        th { position:sticky; top:0; z-index:2; background:#0d1725; border-bottom:1px solid #26354b; color:#6f8098; font-size:11px; text-align:left; letter-spacing:.65px; padding:10px 11px; white-space:nowrap; }
         th.right,.right { text-align:right; }
         .sortButton { width:100%; border:0; background:transparent; color:inherit; cursor:pointer; display:flex; align-items:center; gap:7px; justify-content:flex-start; font:inherit; letter-spacing:inherit; padding:0; text-align:inherit; }
         th.right .sortButton { justify-content:flex-end; } .sortButton:hover { color:#dbe5f3; } .sortButton span { color:#3f536e; font-size:11px; } th:hover .sortButton span { color:#8ca0ba; }
         tbody tr { transition:background .12s ease; } tbody tr:nth-child(even) { background:rgba(255,255,255,.012); } tbody tr:hover { background:rgba(50,105,170,.09); }
         td { padding:11px; border-bottom:1px solid #141f2e; color:#aebacd; font-size:11px; white-space:nowrap; vertical-align:middle; }
         tbody tr:last-child td { border-bottom:0; }
-        .timeCell { color:#7f90a8; font-variant-numeric:tabular-nums; } .symbol { color:#f1f5fa; font-weight:800; } .symbol small { display:block; max-width:175px; overflow:hidden; text-overflow:ellipsis; margin-top:3px; color:#687990; font-size:9px; font-weight:500; }
-        .signalBadge { display:inline-flex; flex-direction:column; align-items:center; min-width:67px; padding:4px 8px; border-radius:6px; line-height:1.05; border:1px solid; } .signalBadge b { font-size:10px; letter-spacing:.6px; } .signalBadge em { margin-top:2px; font-size:7px; font-style:normal; opacity:.65; }
+        .timeCell { color:#7f90a8; font-variant-numeric:tabular-nums; } .symbol { color:#f1f5fa; font-weight:800; } .symbol small { display:block; max-width:175px; overflow:hidden; text-overflow:ellipsis; margin-top:3px; color:#687990; font-size:11px; font-weight:500; }
+        .signalBadge { display:inline-flex; flex-direction:column; align-items:center; min-width:67px; padding:4px 8px; border-radius:6px; line-height:1.05; border:1px solid; } .signalBadge b { font-size:11px; letter-spacing:.6px; } .signalBadge em { margin-top:2px; font-size:11px; font-style:normal; opacity:.65; }
         .buyBadge { color:#34db91; border-color:#1e6648; background:#0d251c; } .sellBadge { color:#ff7087; border-color:#68303e; background:#2a141b; }
-        .tfBadge { display:inline-block; min-width:29px; text-align:center; padding:4px 6px; border-radius:5px; background:#151f30; border:1px solid #26364e; color:#aebbd0; font-size:9px; font-weight:800; }
+        .tfBadge { display:inline-block; min-width:29px; text-align:center; padding:4px 6px; border-radius:5px; background:#151f30; border:1px solid #26364e; color:#aebbd0; font-size:11px; font-weight:800; }
         .score { display:inline-grid; place-items:center; min-width:35px; padding:4px 7px; border-radius:5px; font-weight:900; font-variant-numeric:tabular-nums; } .score.high { color:#42dda0; background:#0c2a20; border:1px solid #1a5b43; } .score.mid { color:#ffd27a; background:#2b2515; border:1px solid #62522b; } .score.low { color:#ff889c; background:#2a171e; border:1px solid #5a2936; }
-        .grade { color:#bac6d8; font-size:10px; font-weight:700; } .sectorCell small { display:block; margin-top:3px; color:#64758d; font-size:9px; } .rankBadge { display:inline-block; padding:4px 6px; border-radius:5px; background:#151f2e; color:#91a1b8; font-size:9px; font-weight:800; } .rankBadge.top { color:#f0c56d; background:#2a2415; border:1px solid #5c4c27; }
+        .grade { color:#bac6d8; font-size:11px; font-weight:700; } .sectorCell small { display:block; margin-top:3px; color:#64758d; font-size:11px; } .rankBadge { display:inline-block; padding:4px 6px; border-radius:5px; background:#151f2e; color:#91a1b8; font-size:11px; font-weight:800; } .rankBadge.top { color:#f0c56d; background:#2a2415; border:1px solid #5c4c27; }
         .num { font-variant-numeric:tabular-nums; color:#bdc8d8; } .sl { color:#ff8799; } .target { color:#65dba5; }
-        .setupBadge { color:#8fa3be; background:#111b2a; border:1px solid #25354b; padding:4px 7px; border-radius:5px; font-size:8px; font-weight:800; letter-spacing:.4px; }
-        .empty { height:220px; text-align:center; vertical-align:middle; color:#6c7c93; } .empty strong,.empty span { display:block; } .empty strong { color:#aebbd0; margin-bottom:6px; font-size:13px; } .empty span { font-size:10px; }
+        .setupBadge { color:#8fa3be; background:#111b2a; border:1px solid #25354b; padding:4px 7px; border-radius:5px; font-size:11px; font-weight:800; letter-spacing:.4px; }
+        .empty { height:220px; text-align:center; vertical-align:middle; color:#6c7c93; } .empty strong,.empty span { display:block; } .empty strong { color:#aebbd0; margin-bottom:6px; font-size:13px; } .empty span { font-size:11px; }
         .spinner { width:22px; height:22px; border:2px solid #26364d; border-top-color:#4d9cff; border-radius:50%; margin:0 auto 12px; animation:spin .8s linear infinite; } @keyframes spin { to { transform:rotate(360deg); } }
-        footer { display:flex; justify-content:space-between; margin-top:10px; padding:0 2px; color:#53647b; font-size:9px; }
+        footer { display:flex; justify-content:space-between; margin-top:10px; padding:0 2px; color:#53647b; font-size:11px; }
         @media (max-width:900px) { .page { padding:16px; } .header,.toolbar,.deskHead,.openingHead { align-items:flex-start; flex-direction:column; } .headerRight { width:100%; justify-content:space-between; } .cards { grid-template-columns:repeat(2,1fr); } .searchBox { width:100%; } .selectorGrid,.deskGrid,.openingContext { grid-template-columns:1fr; } .openingColumns,.outlookGrid { grid-template-columns:1fr; } .outlookPending .outlookRow { display:block; width:100%; border-right:0; } .filingsHead { align-items:flex-start; } .selectorHead { align-items:flex-start; flex-direction:column; } .selectorNote { white-space:normal; } .tableScroll { max-height:calc(100vh - 430px); } .evidenceStats { width:100%; grid-template-columns:repeat(2,1fr); } .detailGroup summary span { display:none; } }
       
         .topTrades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
@@ -1427,7 +1427,7 @@ export default function Home() {
         .pineRow.both { background: rgba(52,211,153,.12); }
         .pineRow.top-pick { background: rgba(250,204,21,.12); }
         .pineTime { opacity: .7; }
-        .brahmosBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #fb923c; color: #111827; }
+        .brahmosBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size:11px; font-weight: 700; letter-spacing: .06em; background: #fb923c; color: #111827; }
         .topTradeCard.confluenceHot { box-shadow: 0 0 0 2px #fb923c inset, 0 0 18px rgba(251,146,60,.25); }
         .pineRow.confluenceHot { background: rgba(251,146,60,.14); box-shadow: inset 3px 0 0 #fb923c; }
         .ltpTag { display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; }
@@ -1451,10 +1451,10 @@ export default function Home() {
         .aListTier { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; }
         .aListTier.A { background: #facc15; color: #1a1a1a; }
         .aListTier.B { background: rgba(148,163,184,.25); color: #cbd5e1; }
-        .aListTag { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(148,163,184,.2); color: #cbd5e1; letter-spacing: .04em; }
+        .aListTag { font-size:11px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(148,163,184,.2); color: #cbd5e1; letter-spacing: .04em; }
         .aListTag.noise { background: rgba(248,113,113,.18); color: #fca5a5; }
         .rtRepeat { font-size: 11px; color: #9fb0c7; margin-left: 6px; }
-        .rtCluster { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; margin-left: 6px; background: rgba(250,204,21,.16); color: #facc15; }
+        .rtCluster { font-size:11px; font-weight: 800; padding: 2px 6px; border-radius: 6px; margin-left: 6px; background: rgba(250,204,21,.16); color: #facc15; }
         .aListWhy { font-size: 12px; font-weight: 700; color: #facc15; }
         .aListWhy em { font-style: normal; font-weight: 500; color: #9fb0c7; }
         .tvCols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; align-items: start; }
@@ -1479,7 +1479,7 @@ export default function Home() {
         .tvChip.star { background: #f59e0b; }
         .tvNums { display: flex; gap: 12px; font-size: 12px; color: #9fb0c7; flex-wrap: wrap; }
         .tvNums b { color: #e5edf7; }
-        .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
+        .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size:11px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
         .topTradeCard.aligned, .pineRow.aligned { box-shadow: 0 0 0 2px #facc15 inset; }
         .pineRow.aligned { background: rgba(250,204,21,.14); }
         .pineKind { font-size: 11px; letter-spacing: .04em; opacity: .85; }
@@ -1496,7 +1496,7 @@ export default function Home() {
         .sisChip.nazar { background:rgba(167,139,250,.16); color:#c4b5fd; border:1px solid #6d5fd0; }
         .sisChip.nazar.sell { background:rgba(248,113,113,.12); color:#fca5a5; border-color:#a04545; }
         @keyframes sisPulse { 0%,100% { box-shadow:0 0 0 0 rgba(250,204,21,.7); } 50% { box-shadow:0 0 0 7px rgba(250,204,21,0); } }
-        .sisBadge { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:6px; font-size:10px; font-weight:900; letter-spacing:.06em; white-space:nowrap; vertical-align:middle; }
+        .sisBadge { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:6px; font-size:11px; font-weight:900; letter-spacing:.06em; white-space:nowrap; vertical-align:middle; }
         .sisBadge.pick { background:#facc15; color:#111827; box-shadow:0 0 12px rgba(250,204,21,.85); }
         .sisBadge.swing { background:#22d3ee; color:#06222b; }
         .sisBadge.nazar, .sisBadge.sis { background:#a78bfa; color:#1e1b4b; }
@@ -1510,12 +1510,12 @@ export default function Home() {
         .sisRow.pick { background:rgba(250,204,21,.08); box-shadow:inset 3px 0 0 #facc15; }
         .sisRow.swing.buy { box-shadow:inset 3px 0 0 #22c55e; } .sisRow.swing.sell { box-shadow:inset 3px 0 0 #ef4444; }
         .sisName { display:flex; align-items:center; flex-wrap:wrap; gap:8px; } .sisName strong { font-size:16px; letter-spacing:.01em; color:#f1f5f9; }
-        .sisSide { padding:2px 8px; border-radius:5px; font-size:10px; font-weight:900; letter-spacing:.06em; } .sisSide.buy { background:#15803d; color:#fff; } .sisSide.sell { background:#b91c1c; color:#fff; }
-        .sisStar { padding:2px 8px; border-radius:5px; font-size:10px; font-weight:900; letter-spacing:.06em; background:#facc15; color:#111827; }
+        .sisSide { padding:2px 8px; border-radius:5px; font-size:11px; font-weight:900; letter-spacing:.06em; } .sisSide.buy { background:#15803d; color:#fff; } .sisSide.sell { background:#b91c1c; color:#fff; }
+        .sisStar { padding:2px 8px; border-radius:5px; font-size:11px; font-weight:900; letter-spacing:.06em; background:#facc15; color:#111827; }
         .sisMeta { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:5px; font-size:11px; color:#94a3b8; } .sisMeta .ok { color:#34d399; font-weight:800; } .sisMeta .no { color:#f87171; font-weight:800; }
         .sisLevels { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
         .sisLevels div { padding:6px 10px; border-radius:8px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.06); }
-        .sisLevels label { display:block; font-size:9px; font-weight:800; letter-spacing:.1em; color:#8b98ab; margin-bottom:2px; white-space:nowrap; }
+        .sisLevels label { display:block; font-size:11px; font-weight:800; letter-spacing:.1em; color:#8b98ab; margin-bottom:2px; white-space:nowrap; }
         .sisLevels b { font-size:14px; font-variant-numeric:tabular-nums; color:#e5e7eb; } .sisLevels b.neg { color:#fca5a5; } .sisLevels b.pos { color:#86efac; }
         .sisStatus { display:flex; flex-direction:column; gap:3px; } .sisStatus b { font-size:13px; } .sisStatus.go b { color:#34d399; } .sisStatus.warn b { color:#fbbf24; } .sisStatus.bad b { color:#f87171; } .sisStatus.done b { color:#67e8f9; }
         .sisStatus .ltpTag { font-size:12px; color:#cbd5e1; font-variant-numeric:tabular-nums; } .sisStatus .ltpTag em { font-style:normal; font-weight:800; margin-left:4px; } .sisStatus .ltpTag.profit em { color:#34d399; } .sisStatus .ltpTag.loss em { color:#f87171; }
@@ -1525,7 +1525,7 @@ export default function Home() {
         .pineRow.watch { display: grid; grid-template-columns: 56px 1fr 1.2fr repeat(3, auto); gap: 10px; align-items: center; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.03); }
         .pineRow.watch .pineTime { opacity: .7; }
         .pineRow.watch .pineKind { font-size: 11px; letter-spacing: .04em; opacity: .85; }
-        .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
+        .alignedBadge { margin-left: 8px; padding: 2px 6px; border-radius: 6px; font-size:11px; font-weight: 700; letter-spacing: .06em; background: #facc15; color: #111827; }
       `}</style>
     </main>
   );
