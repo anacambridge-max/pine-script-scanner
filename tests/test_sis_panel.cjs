@@ -21,7 +21,7 @@ const row = (id, symbol, kind, time, note, entry = 100, stop = 99, t1 = 101, t2 
 const E1 = '2026-12-30T03:55:00Z', E2 = '2026-12-30T04:00:00Z', S = '2026-12-30T03:50:00Z';
 
 test('note parser reads rank, volume, risk and SIS flag', () => {
-  assert.deepEqual(parseSisNote('rank 7 · vol 4.2x · SIS ✓ · risk 1.20%'), { rank: 7, vol: 4.2, risk: 1.2, sisOk: true });
+  assert.deepEqual(parseSisNote('rank 7 · vol 4.2x · SIS ✓ · risk 1.20%'), { rank: 7, vol: 4.2, risk: 1.2, sisOk: true, hara: null });
   assert.equal(parseSisNote(null).rank, null);
 });
 
@@ -91,4 +91,13 @@ test('a stop that was hit stays hit when the price comes back, and an old entry 
   assert.match(sisStatus({ ...it, firstHit: 'T1' }, 101.2, at(60)).text, /1R/);
   const p = buildSisPanel([{ ...row(1, 'A', 'SIS PICK BUY', E1, 'rank 3'), first_hit: 'SL' }]);
   assert.equal(p.picks[0].firstHit, 'SL');
+});
+
+test('HARA is read from the note and split in the paper record', () => {
+  assert.equal(parseSisNote('rank 7 · SIS ✓ · HARA ✓ · risk 1.20%').hara, true);
+  assert.equal(parseSisNote('rank 7 · SIS ✓ · HARA ✗ · risk 1.20%').hara, false);
+  const p = (id, symbol, note) => ({ ...row(id, symbol, 'SIS PICK BUY', E1, note), trade_date: '2026-12-31', outcome_status: 'FINAL' });
+  const out = buildPaper([p(1, 'A', 'HARA ✓ · paper +1.00R trail'), p(2, 'B', 'HARA ✗ · paper -1.00R stop'), p(3, 'C', 'paper +0.50R trail')]);
+  assert.deepEqual([out.count, out.withHara.count, out.noHara.count], [3, 1, 1]);
+  assert.equal(out.withHara.avg, 1);
 });

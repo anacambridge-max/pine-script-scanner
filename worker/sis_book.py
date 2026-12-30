@@ -18,7 +18,7 @@ from typing import Any, Callable
 import pandas as pd
 import requests
 
-from engine.sis_swing import FIRST_HM, SisConfig, live_events, simulate
+from engine.sis_swing import FIRST_HM, SisConfig, hara_at_entry, live_events, simulate
 
 IST = "Asia/Kolkata"
 RANK_PICK = 20
@@ -138,7 +138,9 @@ class SisBook:
             if ev["kind"] == "SIS":
                 out.append({**ev, "kind": "SIS", "note": tag})
             else:
-                note = f"{tag} · {'SIS ✓' if ev['sis'] else 'SIS ✗'} · risk {ev['risk_pct']:.2f}%"
+                hara = hara_at_entry(stock, ev["ts"], ev["side"], pdh, pdl, self.cfg)
+                hara_text = "" if hara is None else f" · HARA {'✓' if hara else '✗'}"
+                note = f"{tag} · {'SIS ✓' if ev['sis'] else 'SIS ✗'}{hara_text} · risk {ev['risk_pct']:.2f}%"
                 out.append({**ev, "kind": "SWING", "note": note})
                 if ev["sis"] and rank <= RANK_PICK:
                     out.append({**ev, "kind": "SIS_PICK", "note": note})
