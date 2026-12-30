@@ -44,7 +44,7 @@ type Signal = {
   vwap_status: string | null; rvol: number | null; volume_grade: string | null;
   breakout_level: number | null; fo_confirmation: string | null;
   is_active: boolean | null; signal_time: string | null; last_updated: string | null;
-  metadata?: { timeframe?: string; company_name?: string; sector?: string; sector_change_percent?: number; sector_rank?: number; sector_rank_type?: string; score_breakdown?: Record<string, unknown>; outcome?: {version?:number; first_hit?: string | null; day_hit?: string | null}; daily_context?: DailyContext; movement_evidence?: MovementEvidence; opening_candle?: {is_opening?: boolean}; full_result?: {timestamp?: string; body_ratio?: number; close_location?: number; range_expansion?: number} };
+  metadata?: { timeframe?: string; company_name?: string; sector?: string; sector_change_percent?: number; sector_rank?: number; sector_rank_type?: string; score_breakdown?: Record<string, unknown>; outcome?: {version?:number; first_hit?: string | null; day_hit?: string | null}; daily_context?: DailyContext; movement_evidence?: MovementEvidence; opening_candle?: {is_opening?: boolean}; full_result?: {timestamp?: string; body_ratio?: number; close_location?: number; range_expansion?: number; prime_score?: number | null} };
 };
 
 // Profit/loss of a signal against its entry. SELL gains when the price falls.
@@ -673,23 +673,29 @@ export default function Home() {
       <section className="sisWrap sisMain" aria-label="SIS Pehli Pasand and paper trades">
         <div className="confirmHead"><div><span className="deskKicker">MAIN SIGNAL · PAPER TRADE</span><h2>SIS PEHLI PASAND · 09:30 entry</h2><p>SIS + Swing entry + volume rank 1–20. Backtest April–December 2026: 09:30 entry 100 trades, +0.24R average, 59% jeet. 09:35 ya baad: 41 trades, −0.18R, isliye mat lo.</p></div></div>
         {sisPanel.picks.length ? sisPanel.picks.map(sisRow) : <div className="deskEmpty">Aaj abhi koi pick nahi. Average 2 din me ek aata hai, 09:30 par.</div>}
-        <div className="sisSubHead">PAPER TRADE KA HISAAB <small>30 Dec 2026 se. Sirf 09:30 entry ginte hain, 0.06% kharcha kaat kar. 1R = entry se SL ki doori.</small></div>
-        <div className="paperStats">
-          <div><label>Trades</label><b>{paper.count} / 30</b></div>
-          <div><label>Jeet</label><b>{paper.count ? `${Math.round(paper.wins / paper.count * 100)}%` : "—"}</b></div>
-          <div><label>Average</label><b className={paper.avg == null ? "" : paper.avg > 0 ? "pos" : "neg"}>{paper.avg == null ? "—" : rText(paper.avg)}</b></div>
-          <div><label>Total</label><b className={!paper.count ? "" : paper.total > 0 ? "pos" : "neg"}>{paper.count ? rText(paper.total) : "—"}</b></div>
+        <div className="sisSubHead">PAPER TRADE KA HISAAB <small>30 Dec 2026 se, 0.06% kharcha kaat kar. 1R = entry se SL ki doori. SIS me sirf 09:30 entry ginte hain.</small></div>
+        <div className="paperTable" role="table" aria-label="Paper trade summary">
+          <div className="paperHead" role="row"><span>Signal</span><span>Trades</span><span>Jeet</span><span>Average</span><span>Total</span><span>Backtest average</span></div>
+          {([
+            ["SIS Pehli Pasand", paper, "+0.24R (100)", "main"],
+            ["↳ HARA ✓", paper.withHara, "+0.26R (75)", "sub"],
+            ["↳ HARA ✗", paper.noHara, "+0.16R (25)", "sub"],
+            ["Top BUY", paper.topBuy, "lagbhag −0.08R (181)", ""],
+            ["Top SELL", paper.topSell, "lagbhag −0.04R (178)", ""],
+          ] as const).map(([name, x, past, cls]) => <div className={`paperSum ${cls}`} role="row" key={name}>
+            <strong>{name}</strong><span>{x.count}{cls === "main" ? " / 30" : ""}</span><span>{x.count ? `${Math.round(x.wins / x.count * 100)}%` : "—"}</span>
+            <b className={x.avg == null ? "" : x.avg > 0 ? "pos" : "neg"}>{x.avg == null ? "—" : rText(x.avg)}</b><b className={!x.count ? "" : x.total > 0 ? "pos" : "neg"}>{x.count ? rText(x.total) : "—"}</b><span>{past}</span>
+          </div>)}
         </div>
-        <div className="paperSplit">{([["HARA ✓", paper.withHara], ["HARA ✗", paper.noHara]] as const).map(([name, x]) => <span key={name}><b>{name}</b> {x.count} trades{x.avg != null && <> · {Math.round(x.wins / x.count * 100)}% jeet · <em className={x.avg > 0 ? "pos" : "neg"}>{rText(x.avg)}</em> average</>}</span>)}<span>Backtest 09:30 entry: HARA ✓ +0.26R (75 trades), HARA ✗ +0.16R (25 trades)</span></div>
         {paper.trades.length > 0 && <div className="paperList">
-          {paper.trades.map(t => <div className={`paperRow${t.late ? " weak" : ""}`} key={t.key}>
-            <span>{t.day.split("-").reverse().join("-")}</span><strong>{t.symbol}{t.hara != null && <i className={t.hara ? "pos" : ""}>{t.hara ? "HARA ✓" : "HARA ✗"}</i>}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
+          {paper.trades.map(t => <div className={`paperRow${t.late || t.state === "skipped" ? " weak" : ""}`} key={t.key}>
+            <span>{t.day.split("-").reverse().join("-")}</span><span>{t.set === "SIS" ? "SIS" : t.set === "TOP BUY" ? "Top BUY" : "Top SELL"}</span><strong>{t.symbol}{t.hara != null && <i className={t.hara ? "pos" : ""}>{t.hara ? "HARA ✓" : "HARA ✗"}</i>}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
             <span>{hmClose(t.barTime)}</span><span>Entry {fmt(t.entry)}</span><span>SL {fmt(t.stop)}</span>
             <b className={t.r == null ? "" : t.r > 0 ? "pos" : "neg"}>{t.r == null ? "—" : rText(t.r)}</b>
-            <span>{t.late ? "Late, gina nahi" : t.state === "closed" ? "Poora" : t.state === "open" ? "Chal raha / adhoora" : "Result baaki"}</span>
+            <span>{t.late ? "Late, gina nahi" : t.state === "closed" ? "Poora" : t.state === "open" ? "Chal raha / adhoora" : t.state === "skipped" ? "Entry nahi bani" : "Result baaki"}</span>
           </div>)}
         </div>}
-        <div className="deskFoot">Exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
+        <div className="deskFoot">Top BUY / Top SELL: faisla 09:35 (BUY) aur 09:25 (SELL) par, entry us waqt ka bhaav (card par signal ka purana bhaav hota hai), SL aur T1 card wale, T1 par poora band ya 15:15 par. Us se pehle SL ya T1 lag chuka ho to entry nahi. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
       </section>
 
       <section className="topTrades" aria-label="Top confirmed trades">
