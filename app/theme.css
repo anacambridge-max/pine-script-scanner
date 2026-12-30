@@ -1,0 +1,134 @@
+/* Visual layer only: one neutral palette for every panel. Green = BUY/profit, red = SELL/loss, gold = SIS pick, everything else neutral.
+   Selectors repeat .page so they outrank the styled-jsx rules in page.tsx. */
+:root {
+  --bg:#0a0e14; --panel:#10161f; --panel-2:#141c27; --line:#1f2936; --line-2:#2b3747;
+  --text:#e6ebf2; --muted:#93a1b5; --up:#34c98b; --down:#f0687c; --gold:#e3b341; --info:#6ea8fe;
+  color-scheme:dark;
+}
+html, body { margin:0; padding:0; background:var(--bg); }
+html body .page.page.page { background:var(--bg); color:var(--text); padding:24px 28px; -webkit-font-smoothing:antialiased; }
+html body .page.page.page b, html body .page.page.page strong { font-variant-numeric:tabular-nums; }
+
+/* header */
+html body .page.page.page .header { margin-bottom:16px; padding-bottom:16px; border-bottom:1px solid var(--line); }
+html body .page.page.page .logoMark { background:var(--panel-2); border:1px solid var(--line-2); color:var(--up); box-shadow:none; }
+html body .page.page.page h1 { font-size:24px; font-weight:700; letter-spacing:-.4px; }
+html body .page.page.page .marketBadge, html body .page.page.page .modePill { background:var(--panel); border-color:var(--line-2); color:var(--text); font-weight:600; }
+html body .page.page.page .refreshText { color:var(--muted); }
+html body .page.page.page .exportBar { max-width:1680px; margin:0 auto 14px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+html body .page.page.page .exportBar a { padding:6px 12px; border:1px solid var(--line-2); border-radius:8px; background:var(--panel); color:var(--text); font-size:12px; font-weight:600; text-decoration:none; }
+html body .page.page.page .exportBar a:hover { border-color:var(--muted); background:var(--panel-2); }
+
+/* every panel: same surface, same border, same radius */
+html body .page.page.page .openingDesk, html body .page.page.page .desk, html body .page.page.page .filingsPanel, html body .page.page.page .evidence, html body .page.page.page .detailGroup,
+html body .page.page.page .confirmWrap, html body .page.page.page .sisWrap, html body .page.page.page .selectorWrap, html body .page.page.page .watchlistWrap, html body .page.page.page .tableWrap,
+html body .page.page.page .card, html body .page.page.page .topTradeCard, html body .page.page.page .collapsible {
+  background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:none;
+}
+html body .page.page.page .topTrades { max-width:1680px; margin:0 auto 12px; }
+html body .page.page.page .confirmWrap, html body .page.page.page .sisWrap, html body .page.page.page .selectorWrap, html body .page.page.page .openingDesk, html body .page.page.page .desk,
+html body .page.page.page .collapsible, html body .page.page.page .detailGroup { margin-bottom:16px; }
+html body .page.page.page .confirmHead, html body .page.page.page .sisWrap .confirmHead, html body .page.page.page .selectorHead, html body .page.page.page .watchlistHead, html body .page.page.page .tableHead {
+  background:var(--panel-2); border-bottom:1px solid var(--line); padding:14px 18px;
+}
+html body .page.page.page h2 { font-size:17px; font-weight:700; letter-spacing:-.2px; color:var(--text); }
+html body .page.page.page .confirmHead p, html body .page.page.page .openingHead p, html body .page.page.page .desk p, html body .page.page.page .evidence p, html body .page.page.page .filingsHead p { color:var(--muted); font-size:12.5px; line-height:1.5; }
+html body .page.page.page .deskKicker, html body .page.page.page .sisWrap .confirmHead .deskKicker { color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.08em; }
+html body .page.page.page .deskFoot { padding:12px 18px; border-top:1px solid var(--line); color:var(--muted); font-size:11.5px; line-height:1.6; }
+html body .page.page.page .deskEmpty { color:var(--muted); padding:16px 18px; }
+html body .page.page.page .breadthCard, html body .page.page.page .rotationCard, html body .page.page.page .openingColumn, html body .page.page.page .deskPanel, html body .page.page.page .outlookColumn {
+  background:var(--bg); border-color:var(--line); border-radius:10px;
+}
+html body .page.page.page .deskPanelTitle, html body .page.page.page .outlookTitle { background:var(--panel-2); border-color:var(--line); }
+html body .page.page.page .openingCount, html body .page.page.page .filingsCount { border-color:var(--line-2); color:var(--muted); font-weight:600; }
+html body .page.page.page .openingColumnTitle { background:var(--panel-2); color:var(--text); border-bottom:1px solid var(--line); font-weight:700; }
+html body .page.page.page .openingColumnTitle.explosive { box-shadow:inset 0 2px 0 var(--up); }
+html body .page.page.page .openingColumnTitle.strong { box-shadow:inset 0 2px 0 var(--info); }
+html body .page.page.page .openingColumnTitle.spurt { box-shadow:inset 0 2px 0 var(--gold); }
+html body .page.page.page .openingItem, html body .page.page.page .deskItem, html body .page.page.page .rotationRow { border-color:var(--line); }
+
+/* top cards and counters */
+html body .page.page.page .topTradeCard { padding:16px 18px; animation:none; }
+html body .page.page.page .topTradeCard.buy { border-color:var(--line); box-shadow:inset 0 2px 0 var(--up); }
+html body .page.page.page .topTradeCard.sell { border-color:var(--line); box-shadow:inset 0 2px 0 var(--down); }
+html body .page.page.page .topTradeCard > strong { font-size:22px; font-weight:700; }
+html body .page.page.page .topTradeCard > small { color:var(--muted); font-size:12px; }
+html body .page.page.page .topTradeSide { opacity:1; color:var(--muted); font-weight:600; }
+html body .page.page.page .card { padding:14px 18px; }
+html body .page.page.page .card:after, html body .page.page.page .miniIcon { display:none; }
+html body .page.page.page .card strong { font-size:26px; font-weight:700; margin-top:6px; letter-spacing:-.5px; }
+html body .page.page.page .cardTop, html body .page.page.page .card small { color:var(--muted); }
+html body .page.page.page .card.buy strong { color:var(--up); } html body .page.page.page .card.sell strong { color:var(--down); }
+
+/* final checklist */
+html body .page.page.page .confirmTone { padding:10px 18px; background:transparent; border-top:0; color:var(--muted); }
+html body .page.page.page .confirmTone.bear { color:var(--down); } html body .page.page.page .confirmTone.bull { color:var(--up); }
+html body .page.page.page .confirmRow { padding:14px 18px; border-top:1px solid var(--line); gap:18px; }
+html body .page.page.page .confirmRow.go { background:rgba(52,201,139,.07); box-shadow:inset 3px 0 0 var(--up); }
+html body .page.page.page .confirmRow.sell { background:rgba(240,104,124,.07); box-shadow:inset 3px 0 0 var(--down); }
+html body .page.page.page .confirmRank, html body .page.page.page .selectorRank, html body .page.page.page .watchRank { background:var(--panel-2); border:1px solid var(--line-2); color:var(--muted); font-weight:700; }
+html body .page.page.page .confirmRank { flex:none; }
+html body .page.page.page .confirmWho strong { font-size:15px; }
+html body .page.page.page .confirmWho small, html body .page.page.page .confirmVerdict small { color:var(--muted); font-size:12px; line-height:1.5; }
+html body .page.page.page .confirmChecks span { background:var(--panel-2); border:1px solid var(--line-2); color:var(--text); font-weight:500; }
+html body .page.page.page .confirmChecks .no { background:transparent; border-style:dashed; color:var(--muted); }
+html body .page.page.page .confirmVerdict b { font-size:16px; font-weight:700; }
+html body .page.page.page .confirmRow.wait .confirmVerdict b { color:var(--gold); }
+html body .page.page.page .confirmSellHead, html body .page.page.page .sisSubHead { background:var(--panel-2); border-top:1px solid var(--line); color:var(--text); padding:10px 18px; font-size:12px; font-weight:700; letter-spacing:.02em; }
+html body .page.page.page .sisSubHead small { display:block; margin:3px 0 0; color:var(--muted); opacity:1; font-size:11.5px; line-height:1.5; }
+
+/* SIS / swing */
+html body .page.page.page .sisAlert { background:var(--panel); border:1px solid var(--line); border-left:3px solid var(--gold); box-shadow:none; padding:12px 16px; gap:6px; }
+html body .page.page.page .sisAlertTitle { color:var(--gold); font-weight:700; letter-spacing:.06em; }
+html body .page.page.page .sisChip { padding:4px 9px; border-radius:6px; font-size:12px; font-weight:600; letter-spacing:0; background:var(--panel-2); border:1px solid var(--line-2); color:var(--text); }
+html body .page.page.page .sisChip.pick { background:var(--gold); border-color:var(--gold); color:#14100a; font-weight:700; animation:none; }
+html body .page.page.page .sisChip em { font-style:normal; font-weight:700; } html body .page.page.page .sisChip em.buy { color:var(--up); } html body .page.page.page .sisChip em.sell { color:var(--down); }
+html body .page.page.page .sisChip.pick em { color:inherit; }
+html body .page.page.page .sisChip i { font-style:normal; color:var(--muted); } html body .page.page.page .sisChip.pick i { color:inherit; }
+html body .page.page.page .sisRow { border-top:1px solid var(--line); padding:12px 18px; }
+html body .page.page.page .sisRow.pick { background:rgba(227,179,65,.07); box-shadow:inset 3px 0 0 var(--gold); }
+html body .page.page.page .sisName strong { font-size:15px; }
+html body .page.page.page .sisSide.buy { background:rgba(52,201,139,.15); color:var(--up); } html body .page.page.page .sisSide.sell { background:rgba(240,104,124,.15); color:var(--down); }
+html body .page.page.page .sisStar { background:var(--gold); color:#14100a; }
+html body .page.page.page .sisMeta { color:var(--muted); font-size:12px; } html body .page.page.page .sisMeta .ok { color:var(--up); font-weight:600; } html body .page.page.page .sisMeta .no { color:var(--muted); font-weight:600; }
+html body .page.page.page .sisLevels div { background:transparent; border:0; padding:0; }
+html body .page.page.page .sisLevels label { font-size:11px; font-weight:500; letter-spacing:.02em; color:var(--muted); }
+html body .page.page.page .sisLevels b, html body .page.page.page .sisLevels b.pos { font-weight:600; color:var(--text); } html body .page.page.page .sisLevels b.neg { color:var(--down); }
+html body .page.page.page .sisStatus.go b { color:var(--up); } html body .page.page.page .sisStatus.warn b { color:var(--gold); } html body .page.page.page .sisStatus.bad b { color:var(--down); } html body .page.page.page .sisStatus.done b { color:var(--up); }
+
+/* badges next to a symbol: one shape, tinted */
+html body .page.page.page .sisBadge, html body .page.page.page .brahmosBadge, html body .page.page.page .alignedBadge {
+  display:inline-block; padding:2px 7px !important; border-radius:5px !important; font-size:11px !important; font-weight:600 !important; letter-spacing:.02em !important; line-height:1.4; white-space:nowrap; vertical-align:middle; box-shadow:none;
+}
+html body .page.page.page .sisBadge.pick { background:var(--gold); color:#14100a; }
+html body .page.page.page .sisBadge.swing { background:rgba(110,168,254,.16); color:var(--info); }
+html body .page.page.page .sisBadge.nazar, html body .page.page.page .sisBadge.sis { background:var(--panel-2); color:var(--text); }
+html body .page.page.page .brahmosBadge { background:rgba(251,146,60,.16) !important; color:#fdba74 !important; }
+html body .page.page.page .alignedBadge { background:rgba(227,179,65,.16); color:var(--gold); }
+
+/* selector, toolbar, tables */
+html body .page.page.page .tabs, html body .page.page.page .searchBox, html body .page.page.page .patternFilter select { background:var(--panel); border-color:var(--line-2); }
+html body .page.page.page .tab.active { background:var(--panel-2); box-shadow:inset 0 0 0 1px var(--line-2); }
+html body .page.page.page .searchBox input::placeholder { color:var(--muted); }
+html body .page.page.page .filterExplanation { margin:0 auto 14px; color:var(--muted); }
+html body .page.page.page .selectorGrid { background:var(--line); } html body .page.page.page .selectorPanel { background:var(--panel); }
+html body .page.page.page .selectorHead { align-items:flex-start; } html body .page.page.page .selectorHead span, html body .page.page.page .selectorNote { color:var(--muted); line-height:1.5; }
+html body .page.page.page .selectorNote { white-space:normal; max-width:360px; }
+html body .page.page.page .selectorRow { grid-template-columns:28px minmax(120px,1fr) minmax(0,1.5fr) 78px; padding:12px 16px; border-color:var(--line); align-items:start; }
+html body .page.page.page .selectorSymbol strong { font-size:14px; } html body .page.page.page .selectorSymbol small { color:var(--muted); }
+html body .page.page.page .selectorReasons span { background:var(--panel-2); border-color:var(--line-2); color:var(--muted); white-space:normal; }
+html body .page.page.page .selectorReasons .alignmentChip { background:rgba(52,201,139,.12); border-color:transparent; color:var(--up); }
+html body .page.page.page .selectorScore { background:var(--panel-2); border:1px solid var(--line-2); color:var(--text); font-weight:600; text-align:center; line-height:1.3; }
+html body .page.page.page .selectorPanelTitle, html body .page.page.page .selectorPanelTitle b { color:var(--muted); font-weight:600; }
+html body .page.page.page .detailGroup summary { font-weight:600; }
+html body .page.page.page .collapsible > summary { padding:13px 18px; color:var(--text); font-size:13px; font-weight:600; cursor:pointer; }
+html body .page.page.page a:focus-visible, html body .page.page.page button:focus-visible, html body .page.page.page summary:focus-visible, html body .page.page.page select:focus-visible, html body .page.page.page input:focus-visible { outline:2px solid var(--info); outline-offset:2px; }
+
+@media (max-width:1100px) { html body .page.page.page .selectorGrid { grid-template-columns:1fr; } }
+@media (max-width:700px) {
+  html body .page.page.page { padding:14px; }
+  html body .page.page.page .topTrades { grid-template-columns:minmax(0,1fr); }
+  html body .page.page.page .selectorRow { grid-template-columns:28px 1fr; } html body .page.page.page .selectorReasons, html body .page.page.page .selectorScore { grid-column:2; justify-self:start; }
+}
+html body .page.page.page .confirmWho strong + span { margin-left:8px; }
+html body .page.page.page .confirmChecks .ok { border-color:rgba(52,201,139,.35); }
