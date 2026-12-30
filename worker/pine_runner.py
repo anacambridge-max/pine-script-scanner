@@ -366,6 +366,10 @@ class PineSignalRunner:
             return None
         return frame.rename(columns={"timestamp": "ts"})[["ts", "open", "high", "low", "close", "volume"]]
 
+    def outcomes_ready(self, today: date) -> bool:
+        """Daily levels and the SIS volume ranks are loaded, so write_outcomes covers every script."""
+        return self._daily_day == today and self.sis.loaded_day == today and self.sis.ready()
+
     def write_outcomes(self, histories: dict[str, pd.DataFrame]) -> int:
         """Measure what happened after every signal of today and store it next to the signal.
 
@@ -376,6 +380,7 @@ class PineSignalRunner:
         if self._daily_day != today:
             return 0
         rows_out: list[dict[str, Any]] = []
+        self.prime_sis(histories, today)   # ranks first: a stock early in the loop needs everybody's 9:15 volume
         for key, one_minute in histories.items():
             daily = self.daily.get(key)
             symbol = (self.symbol_map or {}).get(key)

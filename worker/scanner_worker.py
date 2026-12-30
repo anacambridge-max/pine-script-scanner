@@ -219,6 +219,7 @@ class ScannerWorker:
         time.sleep(90)  # let the backfill write today's signals first
         last_run: float | None = None
         final_done_for: str | None = None
+        final_tries = 0
         while True:
             try:
                 now = pd.Timestamp.now(tz="Asia/Kolkata")
@@ -230,8 +231,14 @@ class ScannerWorker:
                     self.pine.write_outcomes(self.feed.get_histories())
                     last_run = time.time()
                 if now.weekday() < 5 and minutes >= 15 * 60 + 16 and final_done_for != today:
-                    if self.pine.write_outcomes(self.feed.get_histories()) or minutes > 16 * 60:
-                        final_done_for = today
+                    # After a late start the daily levels and the SIS volume history load in the background, so one
+                    # write is not enough: repeat every minute until the SIS rows were part of it (at most 20 times).
+                    ready = self.pine.outcomes_ready(now.date())
+                    written = self.pine.write_outcomes(self.feed.get_histories())
+                    final_tries += 1
+                    if (written and ready) or final_tries >= 20:
+                        final_done_for, final_tries = today, 0
+                        print(f"[PINE] final outcomes done: {written} rows, SIS {'included' if ready else 'NOT ready'}")
             except Exception as exc:
                 print(f"[PINE] outcome loop error: {exc!r}")
             time.sleep(60)

@@ -216,3 +216,42 @@ def test_write_outcomes_stores_what_happened_after_each_signal(monkeypatch):
     assert row["kind"] == "TOP PICK BUY" and row["first_hit"] == "T1" and row["hit_t2"] is False
     assert row["ret_eod"] == round((103.2 - 102.5) / 102.5 * 100, 3)
     assert row["mfe_pct"] > 3 and row["outcome_status"] == "OPEN"
+
+
+def test_outcomes_ready_only_when_sis_ranks_are_loaded():
+    runner = PineSignalRunner(_FakeStore(), feed_getter=lambda: None, aggregate=lambda df, m: df,
+                              timeframe_closed=lambda t, m: True, access_token="x")
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    assert not runner.outcomes_ready(today)
+    runner._daily_day = today
+    assert not runner.outcomes_ready(today)                 # volume history still loading
+    runner.sis.day = runner.sis.loaded_day = today
+    runner.sis.v915 = {"K1": {today - pd.Timedelta(days=i): 1000.0 for i in range(1, 11)}}
+    assert not runner.outcomes_ready(today)                 # no 9:15 ratio yet
+    runner.sis.vr = {"K1": 2.0}
+    assert runner.outcomes_ready(today)
+
+
+def test_final_outcome_loop_repeats_until_sis_is_included(monkeypatch):
+    import types
+    import worker.scanner_worker as sw
+
+    class Stop(BaseException):
+        pass
+
+    calls = []
+    pine = types.SimpleNamespace(outcomes_ready=lambda d: len(calls) >= 2, write_outcomes=lambda h: calls.append(1) or 5)
+    worker = types.SimpleNamespace(pine=pine, feed=types.SimpleNamespace(get_histories=lambda: {}))
+    monkeypatch.setattr(sw.pd.Timestamp, "now", staticmethod(lambda tz=None: pd.Timestamp("2026-12-30 16:20", tz="Asia/Kolkata")), raising=False)
+    sleeps = []
+
+    def fake_sleep(s):
+        sleeps.append(s)
+        if len(sleeps) > 8:
+            raise Stop
+    monkeypatch.setattr(sw.time, "sleep", fake_sleep)
+    try:
+        sw.ScannerWorker._pine_outcome_loop(worker)
+    except Stop:
+        pass
+    assert len(calls) == 3          # two early writes, one with SIS, then finished for the day
