@@ -7,7 +7,7 @@ import { buildCommonStockRows } from "./lib/cross-section";
 import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/opening-dashboard";
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
-import { buildSisPanel, sisStatus, SisItem } from "./lib/sis-panel";
+import { buildPaper, buildSisPanel, sisStatus, PaperRow, SisItem } from "./lib/sis-panel";
 import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, buildCombo, comboRank, SECTOR_CAP, PineRow, PtFull } from "./lib/confluence";
 
 type HotStock = {
@@ -133,6 +133,7 @@ export default function Home() {
   const [health, setHealth] = useState<{status: string; last_run_at: string | null; universe_count: number}>({status: "CHECKING", last_run_at: null, universe_count: 0});
   const [pineSignals, setPineSignals] = useState<PineRow[]>([]);   // every Pine script EXCEPT SIS (existing panels unchanged)
   const [sisRows, setSisRows] = useState<PineRow[]>([]);
+  const [paperRows, setPaperRows] = useState<PaperRow[] | null>(null);
   const [livePrices, setLivePrices] = useState<Record<string, {ltp: number; time: string}>>({});
   const [performance, setPerformance] = useState<{tracked:number; complete:number; pending:number; firstHit:{target:number;stop:number;ambiguous:number;neither:number}; medianReturnPct:Record<string,number|null>; scoreBands:Array<{label:string;sample:number;medianReturn60Pct:number|null}>; sufficientSample:boolean} | null>(null);
 
@@ -208,6 +209,16 @@ export default function Home() {
     }
   }
 
+  async function loadPaper() {
+    try {
+      const response = await fetch("/api/sis-paper", { cache: "no-store" });
+      const payload = await response.json();
+      if (response.ok) setPaperRows(payload.rows ?? []);
+    } catch {
+      // Keep the last good record.
+    }
+  }
+
   async function loadPineSignals() {
     try {
       const response = await fetch("/api/pine-signals", { cache: "no-store" });
@@ -246,6 +257,8 @@ export default function Home() {
     loadPerformance();
     const timer = window.setInterval(loadSignals, 15000);
     loadPineSignals();
+    loadPaper();
+    const paperTimer = window.setInterval(loadPaper, 60000);
     loadLivePrices();
     const priceTimer = window.setInterval(loadLivePrices, 5000);
     const pineTimer = window.setInterval(loadPineSignals, 15000);
@@ -257,6 +270,8 @@ export default function Home() {
     return () => {
       window.clearInterval(timer);
       window.clearInterval(priceTimer);
+      window.clearInterval(pineTimer);
+      window.clearInterval(paperTimer);
       window.clearInterval(healthTimer);
       window.clearInterval(hotTimer);
       window.clearInterval(preMarketTimer);
@@ -398,6 +413,9 @@ export default function Home() {
     const parts = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false}).formatToParts(new Date(iso));
     return (Number(parts.find(p => p.type === "hour")?.value) % 24) * 60 + Number(parts.find(p => p.type === "minute")?.value);
   };
+  // Backtest (Apr-Dec 2026): BUY candles from 09:35 on averaged -0.11R, so they are shown last and dimmed. Ranking itself is unchanged.
+  const lateBuy = (signal: Signal) => candleMinutes(signal) >= 9 * 60 + 35;
+  const shownBuys = [...topBuys].sort((a, b) => Number(lateBuy(a.signal)) - Number(lateBuy(b.signal)));
   const frozenTop = (rows: typeof selectorRows) => {
     const early = rows.filter(row => candleMinutes(row.signal) <= TOP_CARD_LAST_CANDLE);
     return (early.length ? early : rows)[0];
@@ -489,6 +507,8 @@ export default function Home() {
   // Brahmos V9 list = stocks with a Brahmos setup (watch) or a Brahmos signal today. ANY signal on one of them is flagged.
   const bv9 = (symbol: string) => onBrahmosList(confOf(symbol));
   const sisPanel = useMemo(() => buildSisPanel(sisRows), [sisRows]);
+  const paper = useMemo(() => buildPaper(paperRows ?? []), [paperRows]);
+  const rText = (r: number) => `${r > 0 ? "+" : ""}${r.toFixed(2)}R`;
   // Highlight for any stock that has a SIS / SWING / SIS PEHLI PASAND signal today (shown next to the symbol everywhere).
   const sisBadge = (symbol: string) => {
     const b = sisPanel.badges.get(symbol);
@@ -508,9 +528,9 @@ export default function Home() {
     const r = it.entry != null && it.stop != null ? Math.abs(it.entry - it.stop) : null;
     const sideCls = it.side.toLowerCase();
     return (
-      <div className={`sisRow ${it.grade.toLowerCase()} ${sideCls}`} key={`${it.symbol}|${it.side}|${it.grade}`}>
+      <div className={`sisRow ${it.grade.toLowerCase()} ${sideCls}${it.late || (it.grade === "SWING" && !it.sisOk) ? " weak" : ""}`} key={`${it.symbol}|${it.side}|${it.grade}`}>
         <div className="sisWho">
-          <div className="sisName"><strong>{it.symbol}</strong><span className={`sisSide ${sideCls}`}>{it.side}</span>{it.grade === "PICK" && <span className="sisStar">★ PEHLI PASAND</span>}</div>
+          <div className="sisName"><strong>{it.symbol}</strong><span className={`sisSide ${sideCls}`}>{it.side}</span>{it.grade === "PICK" && !it.late && <span className="sisStar">★ PEHLI PASAND</span>}</div>
           <div className="sisMeta"><span>{hmClose(it.barTime)}</span><span>Vol rank {it.rank ?? "—"}</span>{it.vol != null && <span>{it.vol.toFixed(1)}× vol</span>}<span className={it.sisOk ? "ok" : "no"}>{it.sisOk ? "SIS ✓" : "SIS ✗"}</span>{it.late && <span className="no" title="Backtest: 09:30 ke baad ki entry kamzor rahi">LATE</span>}</div>
         </div>
         <div className="sisLevels">
@@ -612,11 +632,11 @@ export default function Home() {
     for (const c of confirmRows) {
       if (c.verdict !== "BUY") continue;
       const grade = comboOf(c.symbol)?.grade ?? "";
-      send(`final|${c.symbol}`, `🟢 FINAL BUY: ${c.symbol} (${grade})\n${lvl(c.entry, c.sl, c.t1)}\nSL ${fmt(c.slPct)}% · ${c.okCount}/${c.checks.length} confirmations\n${c.checks.filter(ch => ch.ok).map(ch => ch.label).join(", ")}`);
+      send(`final|${c.symbol}`, `📝 SIRF PAPER TRADE\n🟢 FINAL BUY: ${c.symbol} (${grade})\n${lvl(c.entry, c.sl, c.t1)}\nSL ${fmt(c.slPct)}% · ${c.okCount}/${c.checks.length} confirmations\n${c.checks.filter(ch => ch.ok).map(ch => ch.label).join(", ")}`);
     }
     if (cardBuy && !cardTentative && lockedPick) {
       const sg = cardBuy.signal;
-      send(`top|${sg.symbol}`, `⭐ TOP BUY (locked): ${sg.symbol} (${comboOf(sg.symbol)?.grade ?? ""})\n${lvl(sg.entry, sg.stop_loss, sg.target1)}`);
+      send(`top|${sg.symbol}`, `📝 SIRF PAPER TRADE\n⭐ TOP BUY (locked): ${sg.symbol} (${comboOf(sg.symbol)?.grade ?? ""})\n${lvl(sg.entry, sg.stop_loss, sg.target1)}`);
     }
     for (const {signal, premarket} of preMarketConfirmedRows) {
       send(`aligned|${signal.symbol}|${signal.signal_type}`, `${signal.signal_type === "BUY" ? "🟢" : "🔴"} ALIGNED ${signal.signal_type}: ${signal.symbol}\nScore ${fmt(signal.score, 0)} · pre-open ${premarket.movement_direction}\n${lvl(signal.entry, signal.stop_loss, signal.target1)}`);
@@ -644,10 +664,31 @@ export default function Home() {
       {(sisPanel.picks.length > 0 || sisPanel.swings.length > 0) && (
         <div className="sisAlert" role="status" aria-label="SIS and swing alerts">
           <span className="sisAlertTitle">SIS · SWING ALERT</span>
-          {sisPanel.picks.map(it => <span className="sisChip pick" key={`p${it.symbol}${it.side}`}>★ {it.symbol} <em>{it.side}</em> <i>Pehli pasand · {hmClose(it.barTime)}</i></span>)}
-          {sisPanel.swings.map(it => <span className="sisChip swing" key={`s${it.symbol}${it.side}`}>{it.symbol} <em className={it.side.toLowerCase()}>{it.side}</em> <i>{it.sisOk ? "Swing + SIS" : "Swing"} · {hmClose(it.barTime)}</i></span>)}
+          {sisPanel.picks.map(it => <span className={`sisChip ${it.late ? "swing weak" : "pick"}`} key={`p${it.symbol}${it.side}`}>{it.late ? "" : "★ "}{it.symbol} <em className={it.side.toLowerCase()}>{it.side}</em> <i>{it.late ? "Late pick, mat lo" : "Pehli pasand"} · {hmClose(it.barTime)}</i></span>)}
+          {sisPanel.swings.map(it => <span className={`sisChip swing${it.late || !it.sisOk ? " weak" : ""}`} key={`s${it.symbol}${it.side}`}>{it.symbol} <em className={it.side.toLowerCase()}>{it.side}</em> <i>{it.sisOk ? "Swing + SIS" : "Swing"} · {hmClose(it.barTime)}</i></span>)}
         </div>
       )}
+
+      <section className="sisWrap sisMain" aria-label="SIS Pehli Pasand and paper trades">
+        <div className="confirmHead"><div><span className="deskKicker">MAIN SIGNAL · PAPER TRADE</span><h2>SIS PEHLI PASAND · 09:30 entry</h2><p>SIS + Swing entry + volume rank 1–20. Backtest April–December 2026: 09:30 entry 100 trades, +0.24R average, 59% jeet. 09:35 ya baad: 41 trades, −0.18R, isliye mat lo.</p></div></div>
+        {sisPanel.picks.length ? sisPanel.picks.map(sisRow) : <div className="deskEmpty">Aaj abhi koi pick nahi. Average 2 din me ek aata hai, 09:30 par.</div>}
+        <div className="sisSubHead">PAPER TRADE KA HISAAB <small>30 Dec 2026 se. Sirf 09:30 entry ginte hain, 0.06% kharcha kaat kar. 1R = entry se SL ki doori.</small></div>
+        <div className="paperStats">
+          <div><label>Trades</label><b>{paper.count} / 30</b></div>
+          <div><label>Jeet</label><b>{paper.count ? `${Math.round(paper.wins / paper.count * 100)}%` : "—"}</b></div>
+          <div><label>Average</label><b className={paper.avg == null ? "" : paper.avg > 0 ? "pos" : "neg"}>{paper.avg == null ? "—" : rText(paper.avg)}</b></div>
+          <div><label>Total</label><b className={!paper.count ? "" : paper.total > 0 ? "pos" : "neg"}>{paper.count ? rText(paper.total) : "—"}</b></div>
+        </div>
+        {paper.trades.length > 0 && <div className="paperList">
+          {paper.trades.map(t => <div className={`paperRow${t.late ? " weak" : ""}`} key={t.key}>
+            <span>{t.day.split("-").reverse().join("-")}</span><strong>{t.symbol}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
+            <span>{hmClose(t.barTime)}</span><span>Entry {fmt(t.entry)}</span><span>SL {fmt(t.stop)}</span>
+            <b className={t.r == null ? "" : t.r > 0 ? "pos" : "neg"}>{t.r == null ? "—" : rText(t.r)}</b>
+            <span>{t.late ? "Late, gina nahi" : t.state === "closed" ? "Poora" : t.state === "open" ? "Chal raha / adhoora" : "Result baaki"}</span>
+          </div>)}
+        </div>}
+        <div className="deskFoot">Exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
+      </section>
 
       <section className="topTrades" aria-label="Top confirmed trades">
         {[{side: "BUY", item: cardBuy}, {side: "SELL", item: cardSell}].map(({side, item}) => {
@@ -852,7 +893,7 @@ export default function Home() {
 
 
       <section className="confirmWrap" aria-label="Final buy confirmation">
-        <div className="confirmHead"><div><span className="deskKicker">FINAL CONFIRMATION</span><h2>BUY / SELL final checklist</h2><p>Har side ke top 3 stock. Entry tabhi jab dayein taraf BUY ya SELL likha ho; WAIT ka matlab abhi mat lo.</p></div></div>
+        <div className="confirmHead"><div><span className="deskKicker">FINAL CONFIRMATION</span><h2>BUY / SELL final checklist <span className="paperTag">SIRF PAPER TRADE</span></h2><p>Har side ke top 3 stock. BUY ya SELL likha aaye tab bhi asli paisa nahi: 9 mahine ke test me iska pakka fayda nahi nikla.</p></div></div>
         <div className={`confirmTone ${marketBear ? "bear" : breadth.label === "BROAD ADVANCE" ? "bull" : ""}`}>Market: <b>{breadth.label}</b> · {breadth.advances} up / {breadth.declines} down{breadth.ratio == null ? "" : ` (A:D ${breadth.ratio.toFixed(2)})`}{marketBear ? " — BUY par WAIT, SELL side dekho" : ""}</div>
         {confirmRows.length ? confirmRows.map((c, idx) => (
           <div className={`confirmRow ${c.verdict === "BUY" ? "go" : "wait"}`} key={c.symbol}>
@@ -875,18 +916,19 @@ export default function Home() {
               <span className={`ltpTag ${pnlTone(c.pct)}`}>LTP {c.ltp == null ? "—" : fmt(c.ltp)}{c.pct != null && <em>{c.pct > 0 ? " +" : " "}{fmt(c.pct)}%</em>}</span></div>
           </div>
         )) : <div className="deskEmpty">Abhi koi SELL signal nahi.</div>}
-        <div className="deskFoot">Backtest (30 din): combo entry candle 09:25 tak aaye to T1 pehle ~69%, 09:35 ke baad edge nahi. SELL side ka 30 din me koi pakka edge nahi mila (T1 pehle ~51%), isliye uske liye Telegram nahi. Ye guarantee nahi, sirf checklist hai. 5-min candle close time (IST).</div>
+        <div className="deskFoot">Backtest (April–December 2026, entry jab PT aur PX dono aa chuke hon): BUY April–September −0.08R (383 trades), October–December +0.05R (191 trades), T1 pehle 51–57%. SELL +0.06R (341) aur −0.15R (161). Pehle yahan likha ~69% galat tha. 5-min candle close time (IST).</div>
       </section>
 
-      <section className="sisWrap" aria-label="SIS and swing signals">
-        <div className="confirmHead"><div><span className="deskKicker">SIS · SWING</span><h2>SIS PEHLI PASAND</h2><p>SIS (9:25) + Swing entry + volume rank 1–20. Backtest (Oct–Dec 2026): 49 trades, avg +0.25R, 09:30 entry wale +0.38R. Pehle paper trade.</p></div></div>
-        {sisPanel.picks.length ? sisPanel.picks.map(sisRow) : <div className="deskEmpty">Abhi koi PEHLI PASAND nahi. Shart: SIS + Swing entry + volume rank 1–20 (BUY ya SELL).</div>}
-        <div className="sisSubHead swing">SWING signals (video wale rules) <small>9:15 mazboot candle · agli chhoti candle · dono kal ke high ke upar · dono ka high toota = entry. Bina SIS/rank ke backtest me kamzor (−0.08R): sirf dekhne ke liye.</small></div>
-        {sisPanel.swings.length ? sisPanel.swings.map(sisRow) : <div className="deskEmpty">Abhi koi aur Swing entry nahi.</div>}
-        <div className="sisSubHead nazar">SIRF NAZAR <small>SIS + volume rank 1–20, par Swing entry abhi nahi aayi. Entry nahi, bas dekhte raho.</small></div>
-        <div className="sisNazar">{sisPanel.nazar.length ? sisPanel.nazar.map(it => <span className={`sisChip nazar ${it.side.toLowerCase()}`} key={`n${it.symbol}${it.side}`}>{it.symbol} {it.side} · rank {it.rank ?? "—"}{it.vol != null ? ` · ${it.vol.toFixed(1)}x` : ""}</span>) : <span className="deskEmpty">Abhi koi nahi.</span>}</div>
-        <div className="deskFoot">Exit (aapka rule): shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Video ka tareeka: 1:2 par aadha becho, baaki 5 EMA ke neeche band + low toote to exit. Dono me SL se zyada loss gap/tezi me ho sakta hai. Ye guarantee nahi, candle close time (IST).{sisPanel.others.length > 0 && ` · ${sisPanel.others.length} aur SIS (rank 20 ke baad) chhupaye hain.`}</div>
-      </section>
+      <details className="collapsible sisWeak">
+        <summary>Baaki Swing aur SIS ({sisPanel.swings.length + sisPanel.nazar.length}) · sirf dekhne ke liye, backtest me fayda nahi</summary>
+        <section className="sisWrap" aria-label="Other swing and SIS signals">
+          <div className="sisSubHead swing">SWING signals (video wale rules) <small>9:15 mazboot candle · agli chhoti candle · dono kal ke high ke upar · dono ka high toota = entry. 9 mahine ka backtest: SIS ke saath −0.04R (862 trades), bina SIS −0.11R (1,296 trades).</small></div>
+          {sisPanel.swings.length ? sisPanel.swings.map(sisRow) : <div className="deskEmpty">Abhi koi aur Swing entry nahi.</div>}
+          <div className="sisSubHead nazar">SIRF NAZAR <small>SIS + volume rank 1–20, par Swing entry abhi nahi aayi. Entry nahi, bas dekhte raho.</small></div>
+          <div className="sisNazar">{sisPanel.nazar.length ? sisPanel.nazar.map(it => <span className={`sisChip nazar ${it.side.toLowerCase()}`} key={`n${it.symbol}${it.side}`}>{it.symbol} {it.side} · rank {it.rank ?? "—"}{it.vol != null ? ` · ${it.vol.toFixed(1)}x` : ""}</span>) : <span className="deskEmpty">Abhi koi nahi.</span>}</div>
+          {sisPanel.others.length > 0 && <div className="deskFoot">{sisPanel.others.length} aur SIS (rank 20 ke baad) chhupaye hain.</div>}
+        </section>
+      </details>
 
       <section className="selectorWrap">
         <div className="selectorHead">
@@ -901,11 +943,11 @@ export default function Home() {
           <div className="selectorPanel buyPanel">
             <div className="selectorPanelTitle"><span>TOP 10 BUY CANDIDATES</span><b>{topBuys.length}</b></div>
             {topBuys.length === 0 ? <div className="selectorEmpty">No BUY candidates match this filter</div> :
-              topBuys.map((item, index) => (
-                <div className="selectorRow" key={item.signal.id}>
+              shownBuys.map((item, index) => (
+                <div className={`selectorRow${lateBuy(item.signal) ? " weak" : ""}`} key={item.signal.id}>
                   <div className="selectorRank">{index + 1}</div>
                   <div className="selectorSymbol">
-                    <strong>{item.signal.symbol}</strong>
+                    <strong>{item.signal.symbol}</strong>{lateBuy(item.signal) && <span className="lateTag" title="9 mahine ka backtest: 09:35 ke baad ke BUY average -0.11R">LATE · kamzor</span>}
                     {comboBadge(item.signal.symbol)}{bv9Badge(item.signal.symbol)}
                     {sectorBadge(item.signal.symbol, item.signal.signal_type)}{patternBadge(item.signal)}{articleBadge(item.signal.symbol, item.signal.signal_time)}
                     <small>{item.signal.metadata?.company_name ?? item.signal.symbol}</small>

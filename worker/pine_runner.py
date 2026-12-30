@@ -38,7 +38,7 @@ from engine.morning_prime_s1 import run_morning_buy
 from engine.pine_common import IST, DailyContext
 from engine.pxs1_confluence import run_pxs1
 from engine.rest_then_run import RTWatch, rt_daily_state, run_rt
-from worker.sis_book import SisBook
+from worker.sis_book import SisBook, paper_tag
 
 NIFTY_KEY = "NSE_INDEX|Nifty 50"
 NIFTY_CACHE_SECONDS = 240
@@ -391,6 +391,9 @@ class PineSignalRunner:
                     outcome = compute_outcome(row["kind"], pd.Timestamp(row["bar_time"]), row["entry"], row["stop_loss"],
                                               row["target1"], row["target2"], day)
                     if outcome:
+                        paper = paper_tag(row["kind"], row["bar_time"], row["entry"], row["stop_loss"], day)
+                        if paper:
+                            row = {**row, "note": f"{row['note']} · {paper}"}
                         rows_out.append({**row, **outcome})
             except Exception as exc:
                 print(f"[PINE] outcome failed for {symbol}: {exc!r}")

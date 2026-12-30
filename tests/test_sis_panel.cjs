@@ -60,3 +60,24 @@ test('status follows the price for BUY and SELL', () => {
   assert.match(sisStatus(sell, 98.9).text, /1R/);
   assert.equal(sisStatus(buy, null).tone, 'warn');
 });
+
+const { buildPaper } = load('app/lib/sis-panel.ts');
+test('paper record counts only finished 09:30 picks', () => {
+  const p = (id, symbol, kind, time, note, status) => ({ ...row(id, symbol, kind, time, note), trade_date: '2026-12-30', outcome_status: status });
+  const out = buildPaper([
+    p(1, 'A', 'SIS PICK BUY', E1, 'rank 3 · vol 5.0x · SIS ✓ · risk 1.00% · paper +1.50R trail', 'OPEN'),
+    p(2, 'B', 'SIS PICK SELL', E1, 'rank 3 · risk 1.00% · paper -1.06R stop', 'OPEN'),
+    p(3, 'C', 'SIS PICK BUY', E1, 'rank 3 · paper +0.40R open', 'OPEN'),      // day not finished
+    p(4, 'D', 'SIS PICK BUY', E1, 'rank 3 · paper +0.20R open', 'FINAL'),     // closed at 15:15
+    p(5, 'E', 'SIS PICK BUY', E2, 'rank 3 · paper +9.00R trail', 'FINAL'),    // late entry
+    p(6, 'F', 'SIS PICK BUY', E1, 'rank 3 · risk 1.00%', null),               // worker has not measured it
+  ]);
+  assert.equal(out.count, 3); assert.equal(out.wins, 2);
+  assert.ok(Math.abs(out.total - 0.64) < 1e-9);
+  assert.deepEqual(Object.fromEntries(out.trades.map(t => [t.symbol, t.state])), { A: 'closed', B: 'closed', C: 'open', D: 'closed', E: 'closed', F: 'missing' });
+  assert.equal(buildPaper([]).avg, null);
+});
+
+test('late pick says do not take', () => {
+  assert.equal(sisStatus({ grade: 'PICK', side: 'BUY', entry: 100, stop: 99, t1: 101, t2: 102, late: true }, 100.1).text, 'LATE, mat lo');
+});
