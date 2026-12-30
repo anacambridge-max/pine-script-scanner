@@ -82,3 +82,30 @@ def test_paper_tag_matches_backtest_exit():
     assert paper_tag("SIS PICK BUY", ts[0].isoformat(), 100, 99.6, d).endswith("stop")
     assert paper_tag("SWING BUY", ts[0].isoformat(), 100, 98, d) == ""
     assert paper_tag("SIS PICK BUY", ts[0].isoformat(), 100, 98, d.iloc[:1]) == ""
+
+
+def test_live_hara_equals_backtest_hara():
+    """Live wala HARA sirf entry candle tak ka data dekhta hai aur backtest ke column se har din milna chahiye."""
+    import numpy as np
+    from engine.sis_swing import hara_at_entry, run_symbol
+    rng = np.random.default_rng(3)
+    rows, p = [], 100.0
+    for d in pd.bdate_range("2026-06-01", "2026-12-29"):
+        k, big = rng.choice([-1, 1]), rng.uniform(.003, .012)
+        for i in range(72):
+            o = p
+            p *= 1 + (k * big if i in (0, 2) else rng.normal(0, .0006))
+            rows.append(dict(ts=pd.Timestamp(f"{d.date()} 09:15", tz="Asia/Kolkata") + pd.Timedelta(minutes=5 * i), open=o, close=p,
+                             high=max(o, p) * 1.0002, low=min(o, p) * .9998, volume=float(rng.integers(500, 1500) * (rng.choice([1, 4]) if i < 3 else 1))))
+    df = pd.DataFrame(rows)
+    days = sorted(df.ts.dt.date.unique())
+    seen = []
+    for r in run_symbol(df):
+        if r["kind"] != "swing":
+            continue
+        prev = df[df.ts.dt.date == days[days.index(r["day"]) - 1]]
+        ts = pd.Timestamp(f"{r['day']} {r['entry_time']}", tz="Asia/Kolkata") - pd.Timedelta(minutes=5)
+        stock = df[(df.ts <= ts) & (df.ts >= ts - pd.Timedelta(days=12))]
+        assert hara_at_entry(stock, ts, r["side"], prev.high.max(), prev.low.min()) == r["hara"], r
+        seen.append(r["hara"])
+    assert len(seen) > 15 and any(seen) and not all(seen)

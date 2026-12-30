@@ -161,3 +161,7 @@ html body .page.page.page .openingContextTitle span.down { color:var(--down); }
 html body .page.page.page .selectorSymbol strong { display:block; margin-bottom:3px; }
 html body .page.page.page .selectorSymbol .comboBadge, html body .page.page.page .openingItem .comboBadge { margin-left:0 !important; margin-right:8px; }
 html body .page.page.page .selectorSymbol .sisBadge, html body .page.page.page .selectorSymbol .brahmosBadge, html body .page.page.page .selectorSymbol .lateTag { margin:3px 6px 0 0 !important; }
+
+html body .page.page.page .paperSplit { display:flex; flex-wrap:wrap; gap:4px 22px; padding:0 18px 14px; font-size:12.5px; color:var(--muted); }
+html body .page.page.page .paperSplit b { color:var(--text); font-weight:600; } html body .page.page.page .paperSplit em { font-style:normal; font-weight:600; }
+html body .page.page.page .paperRow strong i { margin-left:8px; font-style:normal; font-size:11px; font-weight:600; color:var(--muted); } html body .page.page.page .paperRow strong i.pos { color:var(--up); }

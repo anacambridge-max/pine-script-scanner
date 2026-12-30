@@ -533,7 +533,7 @@ export default function Home() {
       <div className={`sisRow ${it.grade.toLowerCase()} ${sideCls}${it.late || (it.grade === "SWING" && !it.sisOk) ? " weak" : ""}`} key={`${it.symbol}|${it.side}|${it.grade}`}>
         <div className="sisWho">
           <div className="sisName"><strong>{it.symbol}</strong><span className={`sisSide ${sideCls}`}>{it.side}</span>{it.grade === "PICK" && !it.late && <span className="sisStar">★ PEHLI PASAND</span>}</div>
-          <div className="sisMeta"><span>{hmClose(it.barTime)}</span><span>Vol rank {it.rank ?? "—"}</span>{it.vol != null && <span>{it.vol.toFixed(1)}× vol</span>}<span className={it.sisOk ? "ok" : "no"}>{it.sisOk ? "SIS ✓" : "SIS ✗"}</span>{it.late && <span className="no" title="Backtest: 09:30 ke baad ki entry kamzor rahi">LATE</span>}</div>
+          <div className="sisMeta"><span>{hmClose(it.barTime)}</span><span>Vol rank {it.rank ?? "—"}</span>{it.vol != null && <span>{it.vol.toFixed(1)}× vol</span>}<span className={it.sisOk ? "ok" : "no"}>{it.sisOk ? "SIS ✓" : "SIS ✗"}</span>{it.hara != null && <span className={it.hara ? "ok" : "no"} title="HARA: PDH/PDL ke paar, naya high/low, 2x volume, VWAP aur 20 EMA ke sahi taraf, entry candle tak">{it.hara ? "HARA ✓" : "HARA ✗"}</span>}{it.late && <span className="no" title="Backtest: 09:30 ke baad ki entry kamzor rahi">LATE</span>}</div>
         </div>
         <div className="sisLevels">
           <div><label>ENTRY</label><b>{fmt(it.entry)}</b></div>
@@ -680,9 +680,10 @@ export default function Home() {
           <div><label>Average</label><b className={paper.avg == null ? "" : paper.avg > 0 ? "pos" : "neg"}>{paper.avg == null ? "—" : rText(paper.avg)}</b></div>
           <div><label>Total</label><b className={!paper.count ? "" : paper.total > 0 ? "pos" : "neg"}>{paper.count ? rText(paper.total) : "—"}</b></div>
         </div>
+        <div className="paperSplit">{([["HARA ✓", paper.withHara], ["HARA ✗", paper.noHara]] as const).map(([name, x]) => <span key={name}><b>{name}</b> {x.count} trades{x.avg != null && <> · {Math.round(x.wins / x.count * 100)}% jeet · <em className={x.avg > 0 ? "pos" : "neg"}>{rText(x.avg)}</em> average</>}</span>)}<span>Backtest 09:30 entry: HARA ✓ +0.26R (75 trades), HARA ✗ +0.16R (25 trades)</span></div>
         {paper.trades.length > 0 && <div className="paperList">
           {paper.trades.map(t => <div className={`paperRow${t.late ? " weak" : ""}`} key={t.key}>
-            <span>{t.day.split("-").reverse().join("-")}</span><strong>{t.symbol}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
+            <span>{t.day.split("-").reverse().join("-")}</span><strong>{t.symbol}{t.hara != null && <i className={t.hara ? "pos" : ""}>{t.hara ? "HARA ✓" : "HARA ✗"}</i>}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
             <span>{hmClose(t.barTime)}</span><span>Entry {fmt(t.entry)}</span><span>SL {fmt(t.stop)}</span>
             <b className={t.r == null ? "" : t.r > 0 ? "pos" : "neg"}>{t.r == null ? "—" : rText(t.r)}</b>
             <span>{t.late ? "Late, gina nahi" : t.state === "closed" ? "Poora" : t.state === "open" ? "Chal raha / adhoora" : "Result baaki"}</span>

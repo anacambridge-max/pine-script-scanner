@@ -229,3 +229,20 @@ def live_events(today: pd.DataFrame, pdh: float, pdl: float, h2: float, l2: floa
                                risk_pct=sw["risk"] * 100, first=sw["first"], sis=is_sis,
                                small_broke_first=sw["small_broke_first"]))
     return events
+
+
+def hara_at_entry(stock: pd.DataFrame, entry_ts, side: str, pdh: float, pdl: float, cfg: SisConfig | None = None) -> bool | None:
+    """Entry candle band hote waqt HARA ban chuka tha? Backtest ke `hara` column jaisa hi.
+
+    `stock` = pichhle kuch din + aaj ki 5m candles (20-candle volume median aur EMA ke liye). None = data kam hai.
+    """
+    d = prepare(stock)
+    ts = pd.Timestamp(entry_ts)
+    g = d[d["day"] == ts.date()].reset_index(drop=True)
+    at = g.index[g["ts"] == ts]
+    if not len(at) or np.isnan(g["vmed"].iloc[int(at[0])]):
+        return None
+    i = int(at[0])
+    mirror = side == "SELL"
+    hit = hara_buy(_arrays(g.iloc[: i + 1], mirror), -pdl if mirror else pdh, i, cfg or SisConfig())
+    return hit is not None and hit <= i

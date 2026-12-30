@@ -5,7 +5,7 @@ export type SisSide = "BUY" | "SELL";
 export type SisGrade = "PICK" | "SWING" | "NAZAR" | "SIS";
 export type SisItem = {
   symbol: string; side: SisSide; grade: SisGrade;
-  rank: number | null; vol: number | null; risk: number | null; sisOk: boolean;
+  rank: number | null; vol: number | null; risk: number | null; sisOk: boolean; hara: boolean | null;   // HARA done when the entry candle closed (null = not recorded)
   barTime: string; entry: number | null; stop: number | null; t1: number | null; t2: number | null;
   firstHit?: string | null;   // T1 | SL | AMBIGUOUS | NONE, measured by the worker on candles (LTP alone forgets a stop that was hit)
   late: boolean;   // swing entry candle closed after 09:30 (backtest: only the 09:30 entries had an edge)
@@ -23,6 +23,7 @@ export function parseSisNote(note: string | null | undefined) {
     vol: vol ? Number(vol[1]) : null,
     risk: risk ? Number(risk[1]) : null,
     sisOk: /SIS\s*✓/.test(text),
+    hara: /HARA\s*✓/.test(text) ? true : /HARA\s*✗/.test(text) ? false : null,
   };
 }
 
@@ -54,7 +55,7 @@ export function buildSisPanel(rows: PineRow[]) {
     const sisInfo = g.sis ? parseSisNote(g.sis.note) : info;
     return {
       symbol, side, grade,
-      rank: info.rank ?? sisInfo.rank, vol: info.vol ?? sisInfo.vol, risk: info.risk, sisOk: info.sisOk || !!g.sis,
+      rank: info.rank ?? sisInfo.rank, vol: info.vol ?? sisInfo.vol, risk: info.risk, sisOk: info.sisOk || !!g.sis, hara: info.hara,
       barTime: row.bar_time, entry: num(row.entry), stop: num(row.stop_loss), t1: num(row.target1), t2: num(row.target2),
       firstHit: row.first_hit ?? null,
       late: grade === "PICK" || grade === "SWING" ? startMinutes(row.bar_time) > 9 * 60 + 25 : false,
@@ -105,7 +106,7 @@ export function sisStatus(it: SisItem, ltp: number | null, now?: number): SisSta
 export type PaperRow = PineRow & { trade_date: string; outcome_status?: string | null };
 export type PaperTrade = {
   key: string; day: string; symbol: string; side: SisSide; barTime: string; entry: number | null; stop: number | null;
-  late: boolean; r: number | null; state: "closed" | "open" | "missing";
+  late: boolean; hara: boolean | null; r: number | null; state: "closed" | "open" | "missing";
 };
 
 // Paper record of SIS PEHLI PASAND. The worker writes "paper +0.85R trail|stop|open" in the note.
@@ -120,11 +121,15 @@ export function buildPaper(rows: PaperRow[]) {
     trades.push({
       key: `${row.trade_date}|${row.symbol}|${side}`, day: row.trade_date, symbol: row.symbol, side, barTime: row.bar_time,
       entry: num(row.entry), stop: num(row.stop_loss), late: startMinutes(row.bar_time) > 9 * 60 + 25,
+      hara: parseSisNote(row.note).hara,
       r: hit ? Number(hit[1]) : null, state: !hit ? "missing" : closed ? "closed" : "open",
     });
   }
   trades.sort((a, b) => Date.parse(b.barTime) - Date.parse(a.barTime));
-  const done = trades.filter(t => t.state === "closed" && !t.late).map(t => t.r as number);
-  const total = done.reduce((a, b) => a + b, 0);
-  return { trades, count: done.length, wins: done.filter(r => r > 0).length, total, avg: done.length ? total / done.length : null };
+  const sum = (pick: (t: PaperTrade) => boolean) => {
+    const done = trades.filter(t => t.state === "closed" && !t.late && pick(t)).map(t => t.r as number);
+    const total = done.reduce((a, b) => a + b, 0);
+    return { count: done.length, wins: done.filter(r => r > 0).length, total, avg: done.length ? total / done.length : null };
+  };
+  return { trades, ...sum(() => true), withHara: sum(t => t.hara === true), noHara: sum(t => t.hara === false) };
 }
