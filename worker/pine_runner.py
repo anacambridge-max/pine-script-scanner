@@ -39,6 +39,7 @@ from engine.pine_common import IST, DailyContext
 from engine.pxs1_confluence import run_pxs1
 from engine.rest_then_run import RTWatch, rt_daily_state, run_rt
 from worker.sis_book import SisBook, paper_tag
+from worker.top_paper import top_rows
 
 NIFTY_KEY = "NSE_INDEX|Nifty 50"
 NIFTY_CACHE_SECONDS = 240
@@ -380,6 +381,7 @@ class PineSignalRunner:
         if self._daily_day != today:
             return 0
         rows_out: list[dict[str, Any]] = []
+        frames: dict[str, pd.DataFrame] = {}
         self.prime_sis(histories, today)   # ranks first: a stock early in the loop needs everybody's 9:15 volume
         for key, one_minute in histories.items():
             daily = self.daily.get(key)
@@ -392,6 +394,7 @@ class PineSignalRunner:
                     continue
                 rows, tv_frame = self._collect_rows(symbol, key, stock, daily, self._nifty, today)
                 day = tv_frame[pd.to_datetime(tv_frame["ts"]).dt.date == today]
+                frames[symbol] = day.reset_index(drop=True)
                 for row in rows:
                     outcome = compute_outcome(row["kind"], pd.Timestamp(row["bar_time"]), row["entry"], row["stop_loss"],
                                               row["target1"], row["target2"], day)
@@ -402,6 +405,15 @@ class PineSignalRunner:
                         rows_out.append({**row, **outcome})
             except Exception as exc:
                 print(f"[PINE] outcome failed for {symbol}: {exc!r}")
+        try:  # paper record of the TOP BUY / TOP SELL cards; must never block the other outcomes
+            signals = self.store.get_today_confirmed_signals()
+            for row in top_rows(today, pd.Timestamp.now(tz=IST), signals, rows_out, frames):
+                outcome = compute_outcome(row["kind"], pd.Timestamp(row["bar_time"]), row["entry"], row["stop_loss"],
+                                          row["target1"], None, frames[row["symbol"]])
+                if outcome:
+                    rows_out.append({**row, **outcome})
+        except Exception as exc:
+            print(f"[PINE] top card paper trades skipped: {exc!r}")
         if not rows_out:
             return 0
         try:

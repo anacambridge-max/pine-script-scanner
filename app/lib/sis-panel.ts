@@ -105,31 +105,46 @@ export function sisStatus(it: SisItem, ltp: number | null, now?: number): SisSta
 
 export type PaperRow = PineRow & { trade_date: string; outcome_status?: string | null };
 export type PaperTrade = {
-  key: string; day: string; symbol: string; side: SisSide; barTime: string; entry: number | null; stop: number | null;
-  late: boolean; hara: boolean | null; r: number | null; state: "closed" | "open" | "missing";
+  key: string; set: PaperSet; day: string; symbol: string; side: SisSide; barTime: string; entry: number | null; stop: number | null;
+  late: boolean; hara: boolean | null; r: number | null; state: "closed" | "open" | "missing" | "skipped";
 };
 
-// Paper record of SIS PEHLI PASAND. The worker writes "paper +0.85R trail|stop|open" in the note.
-// Only 09:30 entries count in the total; an unfinished day (app closed before 15:15) is never counted.
+// Paper record. The worker writes "paper +0.85R trail|stop|t1|open|skip" in the note.
+// SIS PEHLI PASAND: only 09:30 entries count. TOP BUY / TOP SELL: the first stored pick of the day per side.
+// An unfinished day (app closed before 15:15) is never counted.
+export type PaperSet = "SIS" | "TOP BUY" | "TOP SELL";
+export type PaperSum = { count: number; wins: number; total: number; avg: number | null };
 export function buildPaper(rows: PaperRow[]) {
   const trades: PaperTrade[] = [];
-  for (const row of rows) {
-    const side = sideOf(row.kind.toUpperCase());
-    if (!side || !row.kind.toUpperCase().startsWith("SIS PICK")) continue;
-    const hit = /paper\s+([+-]\d+(?:\.\d+)?)R\s+(stop|trail|open)/i.exec(row.note ?? "");
-    const closed = !!hit && (hit[2].toLowerCase() !== "open" || row.outcome_status === "FINAL");
+  const taken = new Set<string>();
+  for (const row of [...rows].sort((a, b) => a.id - b.id)) {
+    const kind = row.kind.toUpperCase();
+    const side = sideOf(kind);
+    const set: PaperSet | null = kind.startsWith("SIS PICK") ? "SIS" : kind === "TOP BUY" || kind === "TOP SELL" ? kind : null;
+    if (!side || !set) continue;
+    if (set !== "SIS") {
+      if (taken.has(`${row.trade_date}|${set}`)) continue;
+      taken.add(`${row.trade_date}|${set}`);
+    }
+    const hit = /paper\s+([+-]\d+(?:\.\d+)?)R\s+(stop|trail|t1|open|skip)/i.exec(row.note ?? "");
+    const how = hit?.[2].toLowerCase();
     trades.push({
-      key: `${row.trade_date}|${row.symbol}|${side}`, day: row.trade_date, symbol: row.symbol, side, barTime: row.bar_time,
-      entry: num(row.entry), stop: num(row.stop_loss), late: startMinutes(row.bar_time) > 9 * 60 + 25,
+      key: `${row.trade_date}|${set}|${row.symbol}|${side}`, set, day: row.trade_date, symbol: row.symbol, side, barTime: row.bar_time,
+      entry: num(row.entry), stop: num(row.stop_loss), late: set === "SIS" && startMinutes(row.bar_time) > 9 * 60 + 25,
       hara: parseSisNote(row.note).hara,
-      r: hit ? Number(hit[1]) : null, state: !hit ? "missing" : closed ? "closed" : "open",
+      r: hit && how !== "skip" ? Number(hit[1]) : null,
+      state: !hit ? "missing" : how === "skip" ? "skipped" : how !== "open" || row.outcome_status === "FINAL" ? "closed" : "open",
     });
   }
-  trades.sort((a, b) => Date.parse(b.barTime) - Date.parse(a.barTime));
-  const sum = (pick: (t: PaperTrade) => boolean) => {
+  trades.sort((a, b) => b.day.localeCompare(a.day) || a.set.localeCompare(b.set) || Date.parse(b.barTime) - Date.parse(a.barTime));
+  const sum = (pick: (t: PaperTrade) => boolean): PaperSum => {
     const done = trades.filter(t => t.state === "closed" && !t.late && pick(t)).map(t => t.r as number);
     const total = done.reduce((a, b) => a + b, 0);
     return { count: done.length, wins: done.filter(r => r > 0).length, total, avg: done.length ? total / done.length : null };
   };
-  return { trades, ...sum(() => true), withHara: sum(t => t.hara === true), noHara: sum(t => t.hara === false) };
+  return {
+    trades, ...sum(t => t.set === "SIS"),
+    withHara: sum(t => t.set === "SIS" && t.hara === true), noHara: sum(t => t.set === "SIS" && t.hara === false),
+    topBuy: sum(t => t.set === "TOP BUY"), topSell: sum(t => t.set === "TOP SELL"),
+  };
 }

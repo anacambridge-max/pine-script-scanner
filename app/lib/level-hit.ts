@@ -11,6 +11,8 @@ export function levelState(side: "BUY" | "SELL", ltp: number | null, sl: number,
   };
 }
 
-type Scored = { signal: { score: number | null } };
+type Scored = { signal: { score: number | null; metadata?: { full_result?: { prime_score?: number | null } } } };
+// Score at signal time. The `score` column is rewritten with the current sector bonus whenever the app restarts, which would reshuffle the cards.
+const signalScore = (x: Scored) => Number(x.signal.metadata?.full_result?.prime_score ?? x.signal.score ?? 0);
 /** Higher score first; 0 when equal, so the caller can add its own tie-breakers. */
-export const byScore = (a: Scored, b: Scored) => Number(b.signal.score ?? 0) - Number(a.signal.score ?? 0);
+export const byScore = (a: Scored, b: Scored) => signalScore(b) - signalScore(a);
