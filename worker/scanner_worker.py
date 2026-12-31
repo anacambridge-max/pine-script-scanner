@@ -72,6 +72,7 @@ class ScannerWorker:
         self.outcomes = OutcomeMonitor(self.supabase, self.feed)
         self.market_context = MarketContext(self)
         self.running = True
+        self._outcomes_due = threading.Event()
         self.captured_count = 0
         self.last_heartbeat = 0.0
         self._heartbeat_thread: threading.Thread | None = None
@@ -213,6 +214,116 @@ class ScannerWorker:
         except Exception as exc:
             print(f"[PINE] backfill error: {exc!r}")
 
+    LIVE_AGE = 180  # seconds after its close during which a candle still counts as live
+
+    def _replay_pt(self, histories: dict[str, pd.DataFrame], now: pd.Timestamp | None = None) -> int:
+        """PT signals of candles the live path never saw (late start, Mac asleep), with the live engine and rules.
+
+        Older ones are marked `backfilled`: no Telegram alert, and no sector bonus because the rank of that moment is unknown.
+        """
+        now = now or pd.Timestamp.now(tz="Asia/Kolkata")
+        start = now.normalize() + pd.Timedelta(minutes=555)
+        last_scan = now.normalize() + pd.Timedelta(minutes=600)   # the engine's window ends at 10:00
+        written = 0
+        for key, one_minute in histories.items():
+            symbol = self.instrument_map.get(key)
+            if symbol is None or not self.running:
+                continue
+            try:
+                frame = self._aggregate_ohlcv(one_minute.tail(6000), SCAN_TIMEFRAME)
+                closes = frame["timestamp"] + pd.Timedelta(minutes=SCAN_TIMEFRAME)
+                frame = drop_tv_tail(frame[closes <= now - pd.Timedelta(seconds=10)]).reset_index(drop=True)
+                daily = self.market_context.daily.get(key)
+                expected, done = start, set()
+                for i in frame.index[(frame["timestamp"] >= start) & (frame["timestamp"] < last_scan)]:
+                    ts = frame.at[i, "timestamp"]
+                    if ts != expected or frame.at[i, "source_count"] != SCAN_TIMEFRAME:
+                        break   # same rule as live: a missing earlier candle could hide the first break
+                    expected = ts + pd.Timedelta(minutes=SCAN_TIMEFRAME)
+                    if i + 1 < 30:
+                        continue
+                    context = {"daily_context": daily} if daily else {}
+                    part = frame.iloc[: i + 1]
+                    result = self.engine.evaluate(part, SCAN_TIMEFRAME, context=context or None)
+                    side = result.get("direction")
+                    if result.get("state") != "CONFIRMED" or side not in {"BUY", "SELL"} or side in done:
+                        continue
+                    done.add(side)
+                    fresh = (now - expected).total_seconds() <= self.LIVE_AGE
+                    sector = self.sector_ranker.get(symbol, side)
+                    if fresh:
+                        result = self.engine.evaluate(part, SCAN_TIMEFRAME, context={**sector, **context})
+                        result.update(sector)
+                        result["sector_change_percent"] = sector.get("sector_change")
+                    else:
+                        result["sector"] = sector.get("sector")
+                        result["backfilled"] = True
+                    result["daily_context"] = daily or {"status": "PENDING"}
+                    result["opening_candle"] = {
+                        "is_opening": ts == start, "body_ratio": result.get("body_ratio"),
+                        "close_location": result.get("close_location"), "range_expansion": result.get("range_expansion"),
+                        "volume_multiple": result.get("volume_multiple"),
+                    }
+                    company = self.company_map.get(key, symbol)
+                    if self.supabase.write_signal(result, key, symbol, company,
+                                                  confirmed_at=None if fresh else expected.to_pydatetime()):
+                        self.outcomes.register_new(result, key, symbol)
+                        self.captured_count += 1
+                        written += 1
+                        if fresh:
+                            send_confirmed({**result, "symbol": symbol, "company_name": company})
+            except Exception as exc:
+                print(f"[GAP] PT replay failed for {symbol}: {exc!r}")
+            time.sleep(0.02)   # leave room for the live feed thread
+        print(f"[GAP] PT replay done: {written} new signal(s)")
+        return written
+
+    def _rebuild_today(self) -> None:
+        """Every panel again from the candles in memory; rows that already exist are skipped."""
+        now = pd.Timestamp.now(tz="Asia/Kolkata")
+        if now.weekday() >= 5 or now.hour * 60 + now.minute < 9 * 60 + 20:
+            return
+        deadline = time.time() + 240   # daily levels load in their own thread
+        while self.running and self.market_context.day != now.date().isoformat() and time.time() < deadline:
+            time.sleep(2)
+        self._replay_pt(self.feed.get_histories())
+        self._outcomes_due.set()
+
+    def _repair_gap(self, tried: set) -> bool:
+        """Fill candles missed while the Mac slept or the network was down, then rebuild. True when something was filled."""
+        gap = [m for m in self.feed.session_gap() if m not in tried]
+        if not gap:
+            return False
+        print(f"[GAP] {len(gap)} minute(s) missing from {gap[0]:%H:%M} to {gap[-1]:%H:%M}; fetching")
+        got = self.feed.fill_gap()
+        deadline = time.time() + 90
+        while self.running and self.feed._filled and time.time() < deadline:
+            time.sleep(1)   # merged by the next websocket message
+        if got < 0.9 * len(self.instrument_map) or self.feed._filled:
+            print(f"[GAP] only {got}/{len(self.instrument_map)} instruments, retry in a minute")
+            return False
+        tried.update(gap)   # minutes Upstox does not have either are not fetched again and again
+        print(f"[GAP] candles filled for {got} instruments")
+        self._pine_backfill()
+        self._rebuild_today()
+        return True
+
+    def _gap_loop(self) -> None:
+        from worker.hot_stocks_config import NSE_HOLIDAYS
+        tried: set = set()
+        while self.running:
+            try:
+                now = pd.Timestamp.now(tz="Asia/Kolkata")
+                open_day = now.weekday() < 5 and now.date().isoformat() not in NSE_HOLIDAYS
+                if open_day and "09:19" <= now.strftime("%H:%M") < "15:40":
+                    self._repair_gap(tried)
+            except Exception as exc:
+                print(f"[GAP] {exc!r}")
+            for _ in range(60):
+                if not self.running:
+                    return
+                time.sleep(1)
+
     def _pine_outcome_loop(self) -> None:
         """Keep the measured outcome of every Pine signal fresh: every 10 minutes in the session, once after 15:16,
         and once at start-up when the market is already closed (so the day's Excel is complete)."""
@@ -226,8 +337,9 @@ class ScannerWorker:
                 minutes = now.hour * 60 + now.minute
                 today = now.date().isoformat()
                 in_session = 9 * 60 + 20 <= minutes <= 15 * 60 + 40
-                due = last_run is None or time.time() - last_run >= 600
+                due = last_run is None or time.time() - last_run >= 600 or self._outcomes_due.is_set()
                 if now.weekday() < 5 and in_session and due:
+                    self._outcomes_due.clear()
                     self.pine.write_outcomes(self.feed.get_histories())
                     last_run = time.time()
                 if now.weekday() < 5 and minutes >= 15 * 60 + 16 and final_done_for != today:
@@ -744,6 +856,8 @@ class ScannerWorker:
         # start, a restart or an after-market launch still fills every panel.
         threading.Thread(target=self._pine_backfill, name="pine-backfill", daemon=True).start()
         threading.Thread(target=self._pine_outcome_loop, name="pine-outcomes", daemon=True).start()
+        threading.Thread(target=self._rebuild_today, name="pt-replay", daemon=True).start()
+        threading.Thread(target=self._gap_loop, name="gap-repair", daemon=True).start()
 
         # Start D-1 analysis only after the full minute-history seed is ready.
         self._next_day_thread = threading.Thread(

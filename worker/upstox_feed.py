@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any, Callable
 import time
@@ -28,6 +29,8 @@ class UpstoxV3Feed:
         self._live_started: set[str] = set()
         self._last_live_ts: dict[str, pd.Timestamp] = {}
         self._last_emitted_ts: dict[str, pd.Timestamp] = {}
+        # Candles fetched for a gap; only the websocket thread writes them into _bars (see _merge_filled).
+        self._filled: dict[str, dict[pd.Timestamp, dict[str, float]]] = {}
         self._message_count = 0
         # Latest price per instrument: the close of the newest 1-minute candle seen.
         self.latest_price: dict[str, tuple[float, pd.Timestamp]] = {}
@@ -119,6 +122,7 @@ class UpstoxV3Feed:
     def _on_message(self, message: dict[str, Any]) -> None:
         self._message_count += 1
         self.last_message_at = time.time()
+        self._merge_filled()
 
         for instrument_key, feed in (message.get("feeds") or {}).items():
             market_ff = self._find_market_ff(feed)
@@ -196,6 +200,71 @@ class UpstoxV3Feed:
                 f"[FEED] messages={self._message_count} "
                 f"instruments_with_data={len(self._live_started)}"
             )
+
+    # ------------------------------------------------------------------ gaps (Mac asleep, network lost)
+    def session_gap(self, now: pd.Timestamp | None = None) -> list[pd.Timestamp]:
+        """Closed minutes of today that most instruments do not have. The newest 3 minutes may still be on their way."""
+        now = now or pd.Timestamp.now(tz="Asia/Kolkata")
+        start = now.replace(hour=9, minute=15, second=0, microsecond=0, nanosecond=0)
+        end = min(now.floor("min") - pd.Timedelta(minutes=3), start + pd.Timedelta(minutes=374))
+        if end < start:
+            return []
+        books = [self._bars.get(key, {}) for key in self.instrument_keys]
+        return [m for m in pd.date_range(start, end, freq="min") if 2 * sum(m in b for b in books) < len(books)]
+
+    def _fetch_minutes(self, instrument_key: str, now: pd.Timestamp, days: int) -> dict[pd.Timestamp, dict[str, float]]:
+        """Today's closed 1-minute candles plus the last few days, for one instrument."""
+        encoded = requests.utils.quote(instrument_key, safe="")
+        base = "https://api.upstox.com/v3/historical-candle"
+        today, yesterday = now.date(), now.date() - timedelta(days=1)
+        headers = {"Accept": "application/json", "Authorization": f"Bearer {self.access_token}"}
+        cutoff, out = now.floor("min"), {}
+        for url in (f"{base}/intraday/{encoded}/minutes/1",
+                    f"{base}/{encoded}/minutes/1/{yesterday}/{today - timedelta(days=days)}"):
+            for attempt in range(4):
+                response = requests.get(url, headers=headers, timeout=20)
+                if response.status_code != 429:
+                    break
+                time.sleep(2 * (attempt + 1))
+            response.raise_for_status()
+            for c in response.json().get("data", {}).get("candles", []):
+                ts = pd.to_datetime(c[0], utc=True).tz_convert("Asia/Kolkata") if len(c) >= 6 else None
+                if ts is not None and ts < cutoff:
+                    out[ts] = {"timestamp": ts, "open": float(c[1]), "high": float(c[2]), "low": float(c[3]),
+                               "close": float(c[4]), "volume": float(c[5])}
+        return out
+
+    def fill_gap(self, now: pd.Timestamp | None = None, days: int = 5) -> int:
+        """Fetch the missing candles. Returns how many instruments got today's data."""
+        now = now or pd.Timestamp.now(tz="Asia/Kolkata")
+
+        def job(key: str) -> int:
+            try:
+                bars = self._fetch_minutes(key, now, days)
+            except Exception as exc:
+                print(f"[GAP] {key}: {type(exc).__name__}")
+                return 0
+            if not any(ts.date() == now.date() for ts in bars):
+                return 0
+            self._filled[key] = bars
+            return 1
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return sum(pool.map(job, self.instrument_keys))
+
+    def _merge_filled(self) -> None:
+        """Websocket thread only, so no other loop sees a book change under it."""
+        while self._filled:
+            key, bars = self._filled.popitem()
+            book = self._bars[key]
+            newest = max(bars)
+            for ts, bar in bars.items():
+                if ts < newest or ts not in book:   # the newest fetched minute may be younger than the live one
+                    book[ts] = bar
+            # Old minutes are replayed by the worker. Do not emit them one by one here: each would be dropped as stale.
+            old = pd.Timestamp.now(tz="Asia/Kolkata") - pd.Timedelta(seconds=180)
+            if key in self._last_emitted_ts:
+                self._last_emitted_ts[key] = max(self._last_emitted_ts[key], min(newest, old))
 
     def seed_history(self, days: int = 60) -> None:
         """Seed 1-minute history using safe <=28-day API chunks.

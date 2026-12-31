@@ -51,7 +51,8 @@ class SupabaseStore:
             )
         return response
 
-    def write_signal(self, result: dict[str, Any], instrument_key: str, symbol: str, company_name: str | None = None) -> bool:
+    def write_signal(self, result: dict[str, Any], instrument_key: str, symbol: str, company_name: str | None = None,
+                     confirmed_at: datetime | None = None) -> bool:
         risk = result.get("risk") or {}
         entry = risk.get("entry")
         stop = risk.get("stop_loss")
@@ -65,7 +66,8 @@ class SupabaseStore:
         ts = result.get("timestamp")
         day = str(ts)[:10]
         signal_id = f"{symbol}|{result.get('timeframe')}|{result.get('direction')}|{day}"
-        confirmed_at = datetime.now(ZoneInfo("Asia/Kolkata"))
+        # A signal replayed from filled candles passes its candle close, so a stop touched since then is counted.
+        confirmed_at = confirmed_at or datetime.now(ZoneInfo("Asia/Kolkata"))
         result["_confirmed_at"] = confirmed_at.isoformat()
 
         existing = requests.get(
