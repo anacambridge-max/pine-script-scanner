@@ -188,3 +188,6 @@ html body .page.page.page .sisName .haraBadge { margin-left:0; } html body .page
 html body .page.page.page .selectorSymbol .haraBadge, html body .page.page.page .openingItem .haraBadge { margin:3px 6px 0 0; }
 html body .page.page.page .sisChip u { margin-left:6px; padding:1px 6px; border-radius:4px; background:var(--up); color:#06130d; font-size:11px; font-weight:700; text-decoration:none; }
 html body .page.page.page .paperRow strong i.pos { padding:1px 6px; border-radius:4px; background:var(--up); color:#06130d; }
+
+/* PT signal written later from filled candles */
+html body .page.page.page .backfillBadge { display: inline-flex; margin-left: 8px; padding: 2px 7px; border-radius: 5px; background: #475569; color: #f8fafc; font-size: 10px; font-weight: 700; letter-spacing: .05em; }

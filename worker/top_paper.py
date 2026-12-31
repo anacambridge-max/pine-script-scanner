@@ -47,7 +47,8 @@ def choose(side: str, signals: list[dict[str, Any]], pine_rows: list[dict[str, A
             continue
         score = full.get("prime_score")
         item = {"symbol": s["symbol"], "at": at, "score": float(score if score is not None else s.get("score") or 0),
-                "stop": float(s["stop_loss"]), "t1": float(s["target1"]), "grade": ""}
+                "stop": float(s["stop_loss"]), "t1": float(s["target1"]), "grade": "",
+                "late": bool(full.get("backfilled"))}
         if s["symbol"] not in pt or at < pt[s["symbol"]]["at"]:
             pt[s["symbol"]] = item
     if side == "BUY":
@@ -129,6 +130,7 @@ def top_rows(today: date, now: pd.Timestamp, signals: list[dict[str, Any]], pine
             continue
         head = f"score {pick['score']:.1f}" + (f" · {pick['grade']}" if pick["grade"] else "")
         head += f" · HARA {'✓' if hara_known(side, pick['symbol'], pine_rows) else '✗'}"
+        head += " · baad me bhara" if pick["late"] else ""
         rows.append({"trade_date": today.isoformat(), "script": "SIS", "symbol": pick["symbol"], "kind": f"TOP {side}",
                      "bar_time": _ist(res["ts"]).isoformat(), "price": res["entry"], "entry": res["entry"],
                      "stop_loss": pick["stop"], "target1": pick["t1"], "target2": None, "note": f"{head} · {res['note']}"})

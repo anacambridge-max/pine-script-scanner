@@ -508,9 +508,10 @@ export default function Home() {
       {label: `SL ${fmt(slPct)}%${slSource === "PX" ? " (PX)" : ""}`, ok: slPct <= 2.5, note: slSource === "PX" ? "PT stop was too wide, PX stop used" : "Stoploss distance 2.5% or less"},
     ];
     const okCount = checks.filter(ch => ch.ok).length;
-    const mustHave = info.px && early && slPct <= 2.5 && !pastT1 && !brokeSl && marketOk;
+    const old = !!(sg.metadata as {full_result?: {backfilled?: boolean}} | undefined)?.full_result?.backfilled;
+    const mustHave = !old && info.px && early && slPct <= 2.5 && !pastT1 && !brokeSl && marketOk;
     const verdict = mustHave && okCount >= 5 ? "BUY" : "WAIT";
-    const reason = brokeSl ? "SL toot chuka" : !marketOk ? "market kamzor (broad decline)" : pastT1 ? "T1 ho chuka, naya entry mat lo" : !early ? "late signal, edge kam" : slPct > 2.5 ? "SL bada" : verdict === "BUY" ? "entry zone me" : "confirmation kam";
+    const reason = brokeSl ? "SL toot chuka" : !marketOk ? "market kamzor (broad decline)" : pastT1 ? "T1 ho chuka, naya entry mat lo" : old ? "purana signal, baad me bhara gaya" : !early ? "late signal, edge kam" : slPct > 2.5 ? "SL bada" : verdict === "BUY" ? "entry zone me" : "confirmation kam";
     return {symbol: sym, signalTime: sg.signal_time, entry, sl, t1, slPct, ltp, pct: pnlPct("BUY", entry, ltp), checks, okCount, verdict, reason};
   });
   const brahmosRows = [...confluence.values()].filter(c => c.brahmos)
@@ -530,7 +531,12 @@ export default function Home() {
   };
   const haraBadge = (symbol: string) => sisPanel.hara.get(symbol)?.map(x =>
     <span className={`haraBadge ${x.ended ? "no" : "yes"}`} key={x.side} title="HARA: PDH/PDL ke paar, naya high/low, 2x volume, VWAP aur 20 EMA ke sahi taraf. Akela HARA entry nahi hai (9 mahine: BUY -0.03R, SELL -0.02R).">{x.ended ? <>HARA {x.side} {x.at ? hmClose(x.at) : ""} · toota {x.ended}</> : <>HARA ✓ {x.side}{x.at ? ` ${hmClose(x.at)}` : ""}</>}</span>);
-  const bv9Badge = (symbol: string) => <>{haraBadge(symbol)}{brahmosOnlyBadge(symbol)}{sisBadge(symbol)}</>;
+  // Written later from filled candles (app opened late or the Mac was asleep): the entry price is long gone.
+  const isBackfilled = (signal: Signal) => !!(signal.metadata as {full_result?: {backfilled?: boolean}} | undefined)?.full_result?.backfilled;
+  const backfilledSymbols = new Set(signals.filter(isBackfilled).map(s => s.symbol));
+  const backfillBadge = (symbol: string) => backfilledSymbols.has(symbol)
+    ? <span className="backfillBadge" title="App late khuli thi ya Mac so raha tha. Ye PT signal baad me candles se bhara gaya hai: is bhaav par ab trade nahi.">PURANA SIGNAL</span> : null;
+  const bv9Badge = (symbol: string) => <>{backfillBadge(symbol)}{haraBadge(symbol)}{brahmosOnlyBadge(symbol)}{sisBadge(symbol)}</>;
   const brahmosOnlyBadge = (symbol: string) => {
     const c = confOf(symbol);
     if (!onBrahmosList(c)) return null;
