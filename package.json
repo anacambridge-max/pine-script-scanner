@@ -8,6 +8,8 @@
     "start": "next start"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans": "^6.0.2",
+    "@fontsource/ibm-plex-sans-condensed": "^6.0.2",
     "exceljs": "^4.4.0",
     "next": "15.5.24",
     "react": "19.1.1",

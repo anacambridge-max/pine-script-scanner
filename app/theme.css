@@ -1,8 +1,9 @@
-/* Visual layer only: one neutral palette for every panel. Green = BUY/profit, red = SELL/loss, gold = SIS pick, everything else neutral.
+/* Visual layer only: one neutral palette for every panel. Blue = BUY, orange = SELL, green = profit, red = loss, gold = SIS pick, everything else neutral.
    Selectors repeat .page so they outrank the styled-jsx rules in page.tsx. */
 :root {
-  --bg:#0a0e14; --panel:#10161f; --panel-2:#141c27; --line:#1f2936; --line-2:#2b3747;
-  --text:#e6ebf2; --muted:#93a1b5; --up:#34c98b; --down:#f0687c; --gold:#e3b341; --info:#6ea8fe;
+  --bg:#101820; --panel:#17222d; --panel-2:#1b2834; --line:#2a3a49; --line-2:#3a4c5d;
+  --text:#eef3f7; --muted:#9aabba; --up:#3ecf8e; --down:#ff6b6b; --gold:#f2c94c; --info:#8fb8e8;
+  --buy:#62aef5; --sell:#f0a254;   /* side colours: green and red only ever mean profit and loss */
   color-scheme:dark;
 }
 html, body { margin:0; padding:0; background:var(--bg); }

@@ -1,0 +1,93 @@
+/* Header, tabs and the "Aaj" tab. Prefixed t*, so nothing here meets the older panel classes. */
+html body .page.page.page { font-family:"IBM Plex Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; padding:0 28px 28px; }
+html body .page.page.page button, html body .page.page.page input, html body .page.page.page select { font-family:inherit; font-variant-numeric:inherit; }
+html body .page.page.page .tToday *, html body .page.page.page .tTop * { box-sizing:border-box; }
+html body .page.page.page .tUp { color:var(--up); } html body .page.page.page .tDn { color:var(--down); }
+html body .page.page.page .tTop, html body .page.page.page .tTabs, html body .page.page.page .tToday, html body .page.page.page .tOld, html body .page.page.page .tExportMsg { max-width:1680px; margin-left:auto; margin-right:auto; }
+
+html body .page.page.page .tTop { display:flex; align-items:center; gap:24px; padding:16px 0 0; }
+html body .page.page.page .tTop h1 { margin:0; font-size:21px; font-weight:700; letter-spacing:-.01em; white-space:nowrap; }
+html body .page.page.page .tLive { color:var(--gold); font-weight:600; font-size:14px; white-space:nowrap; } html body .page.page.page .tLive.on { color:var(--up); }
+html body .page.page.page .tLive::before { content:""; display:inline-block; width:8px; height:8px; margin-right:7px; border-radius:50%; background:currentColor; }
+html body .page.page.page .tMarket { display:flex; align-items:center; gap:10px; min-width:0; color:var(--muted); font-size:14px; white-space:nowrap; }
+html body .page.page.page .tMarket b { font-weight:600; } html body .page.page.page .tSector { margin-left:8px; } html body .page.page.page .tSector b { color:var(--text); }
+html body .page.page.page .tBreadth { display:flex; justify-content:space-between; width:clamp(70px,12vw,200px); height:6px; border-radius:3px; overflow:hidden; background:var(--line); }
+html body .page.page.page .tBreadth i:first-child { background:var(--up); } html body .page.page.page .tBreadth i:last-child { background:var(--down); }
+html body .page.page.page .tTools { display:flex; gap:10px; margin-left:auto; }
+html body .page.page.page .tTools input { width:170px; padding:7px 12px; border:1px solid var(--line-2); border-radius:6px; background:transparent; color:var(--text); font-size:14px; } html body .page.page.page .tTools input::placeholder { color:var(--muted); }
+html body .page.page.page .tExcel { position:relative; } html body .page.page.page .tExcel summary { list-style:none; padding:7px 14px; border:1px solid var(--line-2); border-radius:6px; font-size:14px; font-weight:500; cursor:pointer; } html body .page.page.page .tExcel summary::-webkit-details-marker { display:none; }
+html body .page.page.page .tExcel div { position:absolute; right:0; top:calc(100% + 6px); z-index:20; display:grid; min-width:130px; padding:6px; border:1px solid var(--line-2); border-radius:6px; background:var(--panel-2); box-shadow:0 10px 24px rgba(0,0,0,.35); }
+html body .page.page.page .tExcel a { padding:8px 10px; border-radius:4px; color:var(--text); font-size:14px; text-decoration:none; } html body .page.page.page .tExcel a:hover { background:var(--line); }
+html body .page.page.page .tExportMsg { margin-top:10px; margin-bottom:0; color:var(--muted); font-size:13px; }
+
+html body .page.page.page .tTabs { display:flex; gap:24px; margin-top:10px; margin-bottom:16px; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
+html body .page.page.page .tTabs button { flex:none; padding:9px 0 11px; border:0; background:none; color:var(--muted); font-size:15px; font-weight:500; cursor:pointer; } html body .page.page.page .tTabs button:hover { color:var(--text); }
+html body .page.page.page .tTabs button[aria-current] { color:var(--text); box-shadow:inset 0 -2px var(--text); } html body .page.page.page .tTabs small { margin-left:5px; color:var(--muted); font-size:13px; font-weight:400; }
+
+html body .page.page.page .tOld { margin-bottom:16px; padding:10px 16px; border-left:3px solid var(--gold); border-radius:0 6px 6px 0; background:#2b2a1d; color:#efe3b4; font-size:14px; line-height:1.45; } html body .page.page.page .tOld b { color:#fff3c4; }
+html body .page.page.page .tOld button, html body .page.page.page .tPaper footer button { padding:0; border:0; background:none; color:inherit; font-size:inherit; font-weight:600; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+
+html body .page.page.page .tCards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+html body .page.page.page .tCard { padding:14px 18px 13px; border-top:3px solid var(--gold); border-radius:8px; background:var(--panel); } html body .page.page.page .tCard.buy { border-color:var(--buy); } html body .page.page.page .tCard.sell { border-color:var(--sell); }
+html body .page.page.page .tCardTop { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:14px; } html body .page.page.page .tCardTop b { color:var(--gold); font-weight:600; white-space:nowrap; } html body .page.page.page .buy .tCardTop b { color:var(--buy); } html body .page.page.page .sell .tCardTop b { color:var(--sell); }
+html body .page.page.page .tCardTop span { text-align:right; }
+html body .page.page.page .tCardMain { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; min-height:62px; margin:8px 0 10px; } html body .page.page.page .tCardMain > div { min-width:0; }
+html body .page.page.page .tCard h2 { margin:0; font-size:26px; line-height:1.1; font-weight:700; letter-spacing:-.015em; overflow-wrap:anywhere; } html body .page.page.page .tCardMain > strong { font-size:clamp(24px,2.1vw,32px); line-height:1.05; font-weight:600; white-space:nowrap; }
+html body .page.page.page .tCard dl { display:grid; grid-template-columns:repeat(4,auto); justify-content:space-between; gap:8px; margin:0 0 13px; } html body .page.page.page .tCard dt { color:var(--muted); font-size:12.5px; } html body .page.page.page .tCard dd { margin:1px 0 0; font-size:15.5px; font-weight:600; }
+html body .page.page.page .tCardFoot { display:flex; justify-content:space-between; gap:12px; margin-top:12px; color:var(--muted); font-size:13px; } html body .page.page.page .tCardFoot .tDn { font-weight:600; color:var(--down); } html body .page.page.page .tCardFoot span + span { text-align:right; }
+html body .page.page.page .tEmpty { margin:0; padding:18px; color:var(--muted); font-size:14px; line-height:1.5; } html body .page.page.page .tCard .tEmpty { padding:12px 0 8px; }
+
+html body .page.page.page .tTags { display:flex; flex-wrap:wrap; gap:4px 6px; margin-top:4px; font:600 12px/1.3 "IBM Plex Sans Condensed","IBM Plex Sans",sans-serif; }
+html body .page.page.page .tTag { padding:2px 6px; border-radius:3px; white-space:nowrap; } html body .page.page.page .tTag.gold { background:var(--gold); color:#1c1a10; } html body .page.page.page .tTag.hara { background:#1d4a3a; color:#7ff0bf; } html body .page.page.page .tTag.muted { padding-left:0; padding-right:0; color:var(--muted); font-weight:500; font-size:13px; }
+html body .page.page.page .tTag.news { background:transparent; box-shadow:inset 0 0 0 1px var(--gold); color:var(--gold); } html body .page.page.page .tTag.info { background:#2a3d52; color:#b9d4f2; } html body .page.page.page .tTag.bad { background:#4a2529; color:#ffb0b0; } html body .page.page.page .tTag.good { background:var(--up); color:#06130d; }
+
+html body .page.page.page .tBar { position:relative; display:block; height:5px; border-radius:3px; background:var(--line); } html body .page.page.page .tBar i { position:absolute; }
+html body .page.page.page .tBar .mark { top:-4px; width:2px; height:13px; margin-left:-1px; background:#c4d0da; } html body .page.page.page .tBar .fill { height:5px; opacity:.75; } html body .page.page.page .tBar .up { background:var(--up); } html body .page.page.page .tBar .dn { background:var(--down); }
+html body .page.page.page .tBar .dot { top:-3px; width:11px; height:11px; margin-left:-5px; border-radius:50%; box-shadow:0 0 0 2px var(--panel); transition:left .4s; }
+
+html body .page.page.page .tCols { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; margin-top:16px; } html body .page.page.page .tLeft { display:grid; gap:16px; min-width:0; }
+html body .page.page.page .tList, html body .page.page.page .tPaper { min-width:0; border-radius:8px; background:var(--panel); overflow:hidden; }
+html body .page.page.page .tList header, html body .page.page.page .tPaper header { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:13px 16px 10px; } html body .page.page.page .tToday header p { margin:0; color:var(--muted); font-size:14px; }
+html body .page.page.page .tList h2, html body .page.page.page .tPaper h2 { margin:0; font-size:17px; font-weight:600; } html body .page.page.page .tList.buy h2 { color:var(--buy); } html body .page.page.page .tList.sell h2 { color:var(--sell); }
+html body .page.page.page .tRow { display:grid; grid-template-columns:18px minmax(118px,1.15fr) 42px 82px 82px 78px minmax(120px,1.4fr); gap:10px; align-items:center; width:100%; min-height:58px; padding:8px 16px; border:0; border-top:1px solid var(--line); background:none; color:var(--text); font-size:15px; text-align:left; }
+html body .page.page.page .tHead { min-height:0; padding-top:7px; padding-bottom:7px; background:var(--panel-2); color:var(--muted); font-size:12.5px; line-height:1.2; } html body .page.page.page .tRow.tHead { align-items:end; } html body .page.page.page .r { text-align:right; }
+html body .page.page.page button.tRow { cursor:pointer; } html body .page.page.page button.tRow:hover, html body .page.page.page button.tRow[aria-expanded=true] { background:var(--panel-2); } html body .page.page.page button.tRow:focus-visible, html body .page.page.page .tTabs button:focus-visible { outline:2px solid var(--info); outline-offset:-2px; }
+html body .page.page.page .tIdx, html body .page.page.page .tScore { color:var(--muted); } html body .page.page.page .tScoreIn { display:none; } html body .page.page.page .tName { min-width:0; } html body .page.page.page .tName b { font-size:15px; font-weight:600; } html body .page.page.page .tSub { display:block; margin-top:3px; overflow:hidden; color:var(--muted); font-size:12.5px; text-overflow:ellipsis; white-space:nowrap; }
+html body .page.page.page .tNum { text-align:right; font-weight:500; } html body .page.page.page .tNum small { display:block; color:var(--muted); font-size:12px; font-weight:400; } html body .page.page.page .tNum.now { font-weight:600; } html body .page.page.page .tPct { text-align:right; font-size:16.5px; font-weight:700; }
+html body .page.page.page .tLevels { padding-left:8px; } html body .page.page.page .tEnds { display:flex; justify-content:space-between; gap:6px; margin-top:7px; color:var(--muted); font-size:12px; white-space:nowrap; } html body .page.page.page .tEnds em { font-style:normal; }
+html body .page.page.page .tDetails { padding:4px 16px 14px 44px; background:var(--panel-2); font-size:13.5px; } html body .page.page.page .tDetails p { margin:0 0 8px; } html body .page.page.page .tDetails p span { margin-left:8px; color:var(--muted); }
+html body .page.page.page .tChips, html body .page.page.page .tBadges { display:flex; flex-wrap:wrap; align-items:center; gap:6px; } html body .page.page.page .tChips span { padding:3px 8px; border-radius:4px; background:var(--line); font-size:12.5px; } html body .page.page.page .tChips .clue { background:#1d4a3a; color:#7ff0bf; }
+html body .page.page.page .tBadges { margin-top:8px; } html body .page.page.page .tBadges > * { margin:0 !important; }
+
+html body .page.page.page .tPaperRow { display:grid; grid-template-columns:1.35fr .65fr .8fr .8fr 1.5fr; gap:10px; padding:9px 16px; border-top:1px solid var(--line); font-size:14px; } html body .page.page.page .tPaperRow.tHead { font-size:12.5px; } html body .page.page.page .tPaperRow b { font-weight:600; }
+html body .page.page.page .tPaper footer { display:block; margin:0; padding:10px 16px 13px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; } html body .page.page.page .tHint { margin:14px 0 0; color:var(--muted); font-size:13px; }
+
+/* sides in the other tabs: blue and orange, so red always means loss */
+html body .page.page.page .sisSide.buy { background:rgba(98,174,245,.16); color:var(--buy); } html body .page.page.page .sisSide.sell { background:rgba(240,162,84,.16); color:var(--sell); }
+html body .page.page.page .sisChip em.buy { color:var(--buy); } html body .page.page.page .sisChip em.sell { color:var(--sell); }
+html body .page.page.page .card.buy strong { color:var(--buy); } html body .page.page.page .card.sell strong { color:var(--sell); }
+html body .page.page.page .signalBadge.buyBadge { border-color:var(--buy); background:rgba(98,174,245,.14); color:var(--buy); } html body .page.page.page .signalBadge.sellBadge { border-color:var(--sell); background:rgba(240,162,84,.14); color:var(--sell); }
+html body .page.page.page .legendBuy { background:var(--buy); } html body .page.page.page .legendSell { background:var(--sell); }
+html body .page.page.page .confirmRow.go { background:rgba(98,174,245,.08); box-shadow:inset 3px 0 0 var(--buy); } html body .page.page.page .confirmRow.sell { background:rgba(240,162,84,.08); box-shadow:inset 3px 0 0 var(--sell); }
+html body .page.page.page .confirmRow.go .confirmVerdict b { color:var(--buy); } html body .page.page.page .confirmRow.sell .confirmVerdict b { color:var(--sell); }
+html body .page.page.page .sisRow.swing.buy { box-shadow:inset 3px 0 0 var(--buy); } html body .page.page.page .sisRow.swing.sell { box-shadow:inset 3px 0 0 var(--sell); }
+
+html body .page.page.page .sisChip.pick em.buy, html body .page.page.page .sisChip.pick em.sell { color:inherit; }
+html body .page.page.page .confirmWho .comboBadge, html body .page.page.page .confirmWho .haraBadge, html body .page.page.page .confirmWho .sisBadge, html body .page.page.page .confirmWho .backfillBadge, html body .page.page.page .confirmWho .brahmosBadge { margin:3px 6px 0 0 !important; } html body .page.page.page .confirmWho strong { margin-right:8px; }
+html body .page.page.page .alignmentCell small { display:block; max-width:260px; white-space:normal; }
+
+@media (max-width:1420px) {
+  html body .page.page.page .tCols, html body .page.page.page .tCards { gap:12px; }
+  html body .page.page.page .tRow { grid-template-columns:16px minmax(100px,1.2fr) 74px 74px 70px minmax(104px,1fr); gap:8px; padding-left:12px; padding-right:12px; font-size:14px; } html body .page.page.page .tScore { display:none; }
+  html body .page.page.page .tScoreIn { display:inline; margin-left:6px; color:var(--muted); font-size:12.5px; font-weight:400; } html body .page.page.page .tPct { font-size:15px; } html body .page.page.page .tEnds { font-size:11.5px; } html body .page.page.page .tEnds em { display:none; } html body .page.page.page .tLevels { padding-left:4px; }
+  html body .page.page.page .tCard { padding-left:14px; padding-right:14px; } html body .page.page.page .tCard dd { font-size:14.5px; }
+}
+@media (max-width:1240px) { html body .page.page.page .tSector { display:none; } }
+@media (max-width:1060px) { html body .page.page.page .tCols { grid-template-columns:minmax(0,1fr); } html body .page.page.page .tMarket > span:first-child { display:none; } }
+@media (max-width:760px) {
+  html body .page.page.page { padding:0 14px 20px; }
+  html body .page.page.page .tTop { flex-wrap:wrap; gap:8px 16px; } html body .page.page.page .tTools { width:100%; } html body .page.page.page .tTools input { flex:1; width:auto; min-width:0; font-size:16px; } html body .page.page.page .tCards { grid-template-columns:minmax(0,1fr); }
+  html body .page.page.page .tRow { grid-template-columns:minmax(0,1fr) auto auto auto; } html body .page.page.page .tIdx, html body .page.page.page .tHead > .tLevels, html body .page.page.page .tHead > span:first-child { display:none; } html body .page.page.page button.tRow .tLevels { grid-column:1 / -1; padding:2px 0 0; }
+  html body .page.page.page .tDetails { padding-left:12px; } html body .page.page.page .tPaperRow { grid-template-columns:1.6fr .7fr 1fr 1fr; } html body .page.page.page .tPaperRow > span:last-child { display:none; }
+}
+@media (prefers-reduced-motion:reduce) { html body .page.page.page .tBar .dot { transition:none; } }
