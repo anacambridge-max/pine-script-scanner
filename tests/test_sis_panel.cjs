@@ -105,10 +105,10 @@ test('HARA is read from the note and split in the paper record', () => {
 test('TOP BUY and TOP SELL have their own totals, first pick of the day only', () => {
   const p = (id, symbol, kind, note, status, day = '2026-12-31') => ({ ...row(id, symbol, kind, E2, note), trade_date: day, outcome_status: status });
   const out = buildPaper([
-    p(9, 'OTHER', 'TOP BUY', 'score 80 · paper +5.00R t1', 'FINAL'),
-    p(1, 'DMART', 'TOP BUY', 'score 89.0 · A+ · T1 half · paper +0.60R cost', 'OPEN'),
-    p(2, 'CUPID', 'TOP SELL', 'score 88.2 · paper -1.01R stop', 'OPEN'),
-    p(3, 'GONE', 'TOP SELL', 'score 88.2 · paper +0.00R skip', 'FINAL', '2027-01-01'),
+    p(9, 'OTHER', 'TOP BUY', 'score 80 · signal entry · paper +5.00R t1', 'FINAL'),
+    p(1, 'DMART', 'TOP BUY', 'score 89.0 · A+ · signal entry · T1 half · paper +0.60R cost', 'OPEN'),
+    p(2, 'CUPID', 'TOP SELL', 'score 88.2 · signal entry · paper -1.01R stop', 'OPEN'),
+    p(3, 'GONE', 'TOP SELL', 'score 88.2 · signal entry · paper +0.00R skip', 'FINAL', '2027-01-01'),
     p(4, 'S', 'SIS PICK BUY', 'paper +1.00R trail', 'FINAL'),
   ].map(r => r.symbol === 'S' ? { ...r, bar_time: E1 } : r));
   assert.deepEqual([out.count, out.topBuy.count, out.topSell.count], [1, 1, 1]);
@@ -116,6 +116,17 @@ test('TOP BUY and TOP SELL have their own totals, first pick of the day only', (
   assert.equal(out.trades.find(t => t.symbol === 'DMART').half, true);
   assert.equal(out.trades.find(t => t.symbol === 'GONE').state, 'skipped');
   assert.equal(out.trades.some(t => t.symbol === 'OTHER'), false);
+});
+
+test('rows of the older 09:35 entry are listed but not counted, and give way to the signal entry', () => {
+  const p = (id, symbol, kind, note, day) => ({ ...row(id, symbol, kind, E2, note), trade_date: day, outcome_status: 'FINAL' });
+  const out = buildPaper([
+    p(1, 'DMART', 'TOP BUY', 'score 89 · paper +0.06R open', '2026-12-30'),
+    p(2, 'MCX', 'TOP BUY', 'score 87 · paper +0.00R skip', '2027-01-01'),
+    p(3, 'MCX', 'TOP BUY', 'score 87 · signal entry · T1 half · paper +1.60R open', '2027-01-01'),
+  ]);
+  assert.deepEqual([out.topBuy.count, out.topBuy.total, out.trades.length], [1, 1.6, 2]);
+  assert.equal(out.trades.find(t => t.symbol === 'DMART').oldRule, true);
 });
 
 test('HARA map: own rows with time, swing entries without, once per side', () => {

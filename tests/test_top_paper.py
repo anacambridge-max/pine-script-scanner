@@ -28,6 +28,8 @@ def test_choice_uses_only_what_was_known():
             pine("ABC", "PXS1", "S1 BUY"), pine("ABC", "MORNING", "S1 BUY"), pine("PLAIN", "PXS1", "PRIME BUY", "09:35"),
             pine("LATE", "PXS1", "PRIME BUY"), pine("LATE", "MORNING", "PRIME BUY"), pine("PLAIN", "BRAHMOS", "BRAHMOS BUY")]
     assert choose("BUY", signals, rows)["symbol"] == "DMART"       # A+ first, then score
+    assert choose("BUY", signals, rows)["enter"] == 570            # Morning came last, on the 09:30 candle
+    assert choose("SELL", signals, rows)["enter"] == 555
     assert choose("SELL", signals, rows)["symbol"] == "CUPID"      # 09:25 candle is after the decision
     assert choose("BUY", signals, [])["symbol"] == "PLAIN"         # no combo: best early score
     assert choose("BUY", [], rows) is None
@@ -36,8 +38,8 @@ def test_choice_uses_only_what_was_known():
 FLAT = (100, 100.5, 99.5, 100)
 
 
-def test_entry_is_the_price_at_the_decision():
-    pick = {"stop": 98.0, "t1": 102.0, "at": 555}
+def test_entry_is_the_close_of_the_completing_candle():
+    pick = {"stop": 98.0, "t1": 102.0, "at": 555, "enter": 570}
     up = frame([FLAT, FLAT, FLAT, (100, 101, 100, 101), (101, 102.5, 100.8, 102)])
     r = result("BUY", pick, up)
     assert r["entry"] == 101 and r["ts"].strftime("%H:%M") == "09:30"
@@ -56,7 +58,7 @@ def test_entry_is_the_price_at_the_decision():
 
 
 def test_sell_mirror_and_rows():
-    pick = {"stop": 102.0, "t1": 98.0, "at": 555}
+    pick = {"stop": 102.0, "t1": 98.0, "at": 555, "enter": 560}
     assert result("SELL", pick, frame([FLAT, FLAT, (100, 100, 97, 98), (98, 98.5, 98, 98)]))["note"] == "T1 half · paper +0.97R open"
     assert result("SELL", pick, frame([FLAT, FLAT])) is None
     signals = [sig("CUPID", "SELL", 88.2, stop=102.0, t1=98.0)]
@@ -69,3 +71,12 @@ def test_sell_mirror_and_rows():
     later = pd.Timestamp(f"{D} 09:45", tz="Asia/Kolkata")
     assert "HARA ✓" in top_rows(D, later, signals, [pine("CUPID", "SIS", "HARA SELL", "09:20")], frames)[0]["note"]
     assert "HARA ✗" in top_rows(D, later, signals, [pine("CUPID", "SIS", "HARA SELL", "09:25")], frames)[0]["note"]
+
+
+def test_combo_complete_on_the_signal_candle_enters_there():
+    """MCX, 1 Jan 2027: all three came at 09:20 and T1 was hit before 09:35. That is a trade, not a skip."""
+    rows = [pine("MCX", "PXS1", "PRIME BUY"), pine("MCX", "PXS1", "TOP PICK BUY", "09:25"), pine("MCX", "MORNING", "PRIME BUY")]
+    frames = {"MCX": frame([(99, 100, 98.5, 100), (100, 101, 99.5, 101), (101, 103, 101, 103), (103, 104, 102, 104), (104, 104, 103, 104)])}
+    row = top_rows(D, pd.Timestamp(f"{D} 09:45", tz="Asia/Kolkata"), [sig("MCX", "BUY", 87)], rows, frames)[0]
+    assert row["entry"] == 100.0 and pd.Timestamp(row["bar_time"]).strftime("%H:%M") == "09:15"
+    assert row["note"].endswith("signal entry · T1 half · paper +1.47R open")

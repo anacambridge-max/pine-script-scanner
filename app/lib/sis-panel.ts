@@ -117,18 +117,20 @@ export function sisStatus(it: SisItem, ltp: number | null, now?: number): SisSta
 export type PaperRow = PineRow & { trade_date: string; outcome_status?: string | null };
 export type PaperTrade = {
   key: string; set: PaperSet; day: string; symbol: string; side: SisSide; barTime: string; entry: number | null; stop: number | null;
-  late: boolean; hara: boolean | null; half: boolean; r: number | null; state: "closed" | "open" | "missing" | "skipped";
+  late: boolean; oldRule: boolean; hara: boolean | null; half: boolean; r: number | null; state: "closed" | "open" | "missing" | "skipped";
 };
 
 // Paper record. The worker writes "paper +0.85R trail|stop|cost|open|skip" in the note, with "T1 half" when half was sold at T1.
-// SIS PEHLI PASAND: only 09:30 entries count. TOP BUY / TOP SELL: the first stored pick of the day per side.
+// SIS PEHLI PASAND: only 09:30 entries count. TOP BUY / TOP SELL: the first stored pick of the day per side,
+// entered on the signal ("signal entry" in the note). Rows without that are from the older 09:35 / 09:25 entry: listed, not counted.
 // An unfinished day (app closed before 15:15) is never counted.
 export type PaperSet = "SIS" | "TOP BUY" | "TOP SELL";
 export type PaperSum = { count: number; wins: number; total: number; avg: number | null };
+const signalEntry = (row: PaperRow) => /signal entry/i.test(row.note ?? "");
 export function buildPaper(rows: PaperRow[]) {
   const trades: PaperTrade[] = [];
   const taken = new Set<string>();
-  for (const row of [...rows].sort((a, b) => a.id - b.id)) {
+  for (const row of [...rows].sort((a, b) => Number(signalEntry(b)) - Number(signalEntry(a)) || a.id - b.id)) {
     const kind = row.kind.toUpperCase();
     const side = sideOf(kind);
     const set: PaperSet | null = kind.startsWith("SIS PICK") ? "SIS" : kind === "TOP BUY" || kind === "TOP SELL" ? kind : null;
@@ -142,14 +144,14 @@ export function buildPaper(rows: PaperRow[]) {
     trades.push({
       key: `${row.trade_date}|${set}|${row.symbol}|${side}`, set, day: row.trade_date, symbol: row.symbol, side, barTime: row.bar_time,
       entry: num(row.entry), stop: num(row.stop_loss), late: set === "SIS" && startMinutes(row.bar_time) > 9 * 60 + 25,
-      hara: parseSisNote(row.note).hara, half: /T1 half/i.test(row.note ?? ""),
+      oldRule: set !== "SIS" && !signalEntry(row), hara: parseSisNote(row.note).hara, half: /T1 half/i.test(row.note ?? ""),
       r: hit && how !== "skip" ? Number(hit[1]) : null,
       state: !hit ? "missing" : how === "skip" ? "skipped" : how !== "open" || row.outcome_status === "FINAL" ? "closed" : "open",
     });
   }
   trades.sort((a, b) => b.day.localeCompare(a.day) || a.set.localeCompare(b.set) || Date.parse(b.barTime) - Date.parse(a.barTime));
   const sum = (pick: (t: PaperTrade) => boolean): PaperSum => {
-    const done = trades.filter(t => t.state === "closed" && !t.late && pick(t)).map(t => t.r as number);
+    const done = trades.filter(t => t.state === "closed" && !t.late && !t.oldRule && pick(t)).map(t => t.r as number);
     const total = done.reduce((a, b) => a + b, 0);
     return { count: done.length, wins: done.filter(r => r > 0).length, total, avg: done.length ? total / done.length : null };
   };
