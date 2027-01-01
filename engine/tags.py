@@ -50,7 +50,8 @@ class Board:
             self.vwap = np.cumsum(tp * self.v, 1) / np.cumsum(self.v, 1)
 
     def covered(self, slot: int) -> bool:
-        return bool(np.isfinite(self.chg[:, slot]).sum() >= COVERAGE * max(1, len(self.symbols)) and np.isfinite(self.nifty[slot]))
+        """Itne stocks ki candle aa gayi ki rank par bharosa ho."""
+        return bool(np.isfinite(self.chg[:, slot]).sum() >= COVERAGE * max(1, len(self.symbols)))
 
 
 def _side(b: Board, i: int, sd: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
@@ -122,7 +123,7 @@ def top3_sell(b: Board) -> list[dict[str, Any]]:
 
 def points(b: Board, i: int, sd: int, slot: int, px_ok: bool) -> int | None:
     """9 point score us candle par. None = NIFTY ya zyada tar stocks ka data abhi nahi."""
-    if not 0 <= slot < SLOTS or not b.covered(slot) or not np.isfinite(b.chg[i, slot]):
+    if not 0 <= slot < SLOTS or not b.covered(slot) or not np.isfinite(b.nifty[slot]) or not np.isfinite(b.chg[i, slot]):
         return None
     chg = b.chg[:, slot]
     lead = (chg[i] - b.nifty[slot]) * sd
