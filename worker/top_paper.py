@@ -1,11 +1,14 @@
 """Paper trades of the dashboard's TOP BUY / TOP SELL cards, one of each per day.
 
-Same ranking as the cards, but only with what was known at the decision time:
+Same ranking as the cards, final at the decision time:
   TOP BUY   09:35 (09:30 candle closed): A+ = PT + PX + Morning, A = PT + PX; then the PT score at signal time.
             No combo by then: best score among PT signals of the 09:15 / 09:20 candles.
   TOP SELL  09:25 (09:20 candle closed): best score among PT signals of the 09:15 / 09:20 candles.
-Entry is the price at that moment (close of the decision candle), not the older price printed on the card. SL and T1 are
-the card's. If SL or T1 was already touched before that, there is no trade ("skip").
+Entry (Akash's rule, 1 Jan 2027) is the signal itself: the close of the candle that completes it. Without a combo that is the
+PT candle; for A+ / A it is the candle on which the last of PT, PX and Morning arrived. The plain PT price would be too good
+on days the combo came later (+0.09R instead of -0.06R over 182 days). SL and T1 are the card's. If SL or T1 was already
+touched between the PT candle and the entry, there is no trade ("skip"). Notes carry "signal entry"; rows without it are from
+the older rule, which entered at the decision time.
 Exit (Akash's rule): half the quantity is sold at T1, the stop of the other half moves to cost, and that half is closed at
 15:15. Before T1 the full quantity has the card's SL.
 Rows go to `pine_signals` as script SIS, kind "TOP BUY" / "TOP SELL", result in the note ("T1 half · paper +0.90R open").
@@ -46,22 +49,24 @@ def choose(side: str, signals: list[dict[str, Any]], pine_rows: list[dict[str, A
         if at > limit:
             continue
         score = full.get("prime_score")
-        item = {"symbol": s["symbol"], "at": at, "score": float(score if score is not None else s.get("score") or 0),
+        item = {"symbol": s["symbol"], "at": at, "enter": at, "score": float(score if score is not None else s.get("score") or 0),
                 "stop": float(s["stop_loss"]), "t1": float(s["target1"]), "grade": "",
                 "late": bool(full.get("backfilled"))}
         if s["symbol"] not in pt or at < pt[s["symbol"]]["at"]:
             pt[s["symbol"]] = item
     if side == "BUY":
-        seen: dict[str, set[str]] = {}
+        seen: dict[str, dict[str, int]] = {}   # symbol -> script -> its first candle
         for r in pine_rows:
             kind = str(r["kind"]).upper()
             wanted = PX_KINDS if r["script"] == "PXS1" else MM_KINDS if r["script"] == "MORNING" else ()
             if wanted and kind.endswith("BUY") and kind.startswith(wanted) and _minutes(_ist(r["bar_time"])) <= limit:
-                seen.setdefault(r["symbol"], set()).add(r["script"])
+                first = seen.setdefault(r["symbol"], {})
+                first[r["script"]] = min(first.get(r["script"], limit), _minutes(_ist(r["bar_time"])))
         for symbol, item in pt.items():
-            scripts = seen.get(symbol, set())
+            scripts = seen.get(symbol, {})
             if "PXS1" in scripts:
                 item["grade"] = "A+" if "MORNING" in scripts else "A"
+                item["enter"] = max(item["at"], *scripts.values())
         combos = [x for x in pt.values() if x["grade"]]
         if combos:
             return min(combos, key=lambda x: (x["grade"] != "A+", -x["score"], x["symbol"]))
@@ -91,11 +96,11 @@ def half_exit(o, h, l, c, i: int, entry: float, stop: float, t1: float, cost: fl
 
 
 def result(side: str, pick: dict[str, Any], day: pd.DataFrame) -> dict[str, Any] | None:
-    """Entry at the decision candle's close, then half_exit. None while that candle is not there yet."""
+    """Entry at the close of the candle that completed the signal, then half_exit. None while that candle is not there yet."""
     mins = [_minutes(_ist(t)) for t in day["ts"]]
-    if DECISION[side] not in mins:
+    if pick["enter"] not in mins:
         return None
-    i = mins.index(DECISION[side])
+    i = mins.index(pick["enter"])
     sg = 1 if side == "BUY" else -1
     o, c = day["open"].to_numpy(float) * sg, day["close"].to_numpy(float) * sg
     h, l = (day["high"].to_numpy(float), day["low"].to_numpy(float)) if sg == 1 else (-day["low"].to_numpy(float), -day["high"].to_numpy(float))
@@ -130,7 +135,7 @@ def top_rows(today: date, now: pd.Timestamp, signals: list[dict[str, Any]], pine
             continue
         head = f"score {pick['score']:.1f}" + (f" · {pick['grade']}" if pick["grade"] else "")
         head += f" · HARA {'✓' if hara_known(side, pick['symbol'], pine_rows) else '✗'}"
-        head += " · baad me bhara" if pick["late"] else ""
+        head += (" · baad me bhara" if pick["late"] else "") + " · signal entry"
         rows.append({"trade_date": today.isoformat(), "script": "SIS", "symbol": pick["symbol"], "kind": f"TOP {side}",
                      "bar_time": _ist(res["ts"]).isoformat(), "price": res["entry"], "entry": res["entry"],
                      "stop_loss": pick["stop"], "target1": pick["t1"], "target2": None, "note": f"{head} · {res['note']}"})

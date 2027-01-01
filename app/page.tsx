@@ -720,8 +720,12 @@ export default function Home() {
   };
   const todayIso = new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Kolkata"}).format(new Date());
   const paperToday = (set: string, symbol: string) => paper.trades.find(t => t.day === todayIso && t.set === set && t.symbol === symbol);
-  const paperText = (t: ReturnType<typeof paperToday>) => !t ? "Paper trade abhi nahi" : t.r == null ? (t.state === "skipped" ? "Paper trade: entry nahi bani" : "Paper trade: result baaki")
-    : `Paper trade ${t.r < 0 ? "−" : "+"}${Math.abs(t.r).toFixed(2)}R, ${t.state === "closed" ? "poora" : "chal raha"}`;
+  const paperText = (t: ReturnType<typeof paperToday>) => {
+    if (!t) return "Paper trade abhi nahi";
+    if (t.state === "skipped") return "Paper: signal pakka hone se pehle SL ya T1 lag gaya";
+    const at = `Paper entry ${hmClose(t.barTime)}`;
+    return t.r == null ? `${at}, result baaki` : `${at}, ${t.r < 0 ? "−" : "+"}${Math.abs(t.r).toFixed(2)}R ${t.state === "closed" ? "poora" : "chal raha"}`;
+  };
   const topCard = (side: "BUY" | "SELL", item: typeof selectorRows[number] | undefined): TodayCard => {
     const kind = side === "BUY" ? "buy" as const : "sell" as const;
     if (!item) return {kind, title: `Top ${side}`, empty: `Abhi koi ${side} signal nahi. Pehle signal 09:20 ke baad aate hain.`};
@@ -729,12 +733,14 @@ export default function Home() {
     const now = livePrices[sg.symbol]?.ltp ?? null;
     const { brokeSl, pastT1 } = levelState(side, now, Number(sg.stop_loss), Number(sg.target1), ptHit(sg));
     const score = (sg.metadata as {full_result?: {prime_score?: number}} | undefined)?.full_result?.prime_score ?? sg.score;
+    const trade = paperToday(`TOP ${side}`, sg.symbol);
+    const entry = trade && !trade.oldRule && trade.entry != null ? trade.entry : sg.entry;   // card and paper record show one entry
     return {
       kind, title: `Top ${side}`, symbol: sg.symbol, tags: tagsFor(sg.symbol, side, sg.signal_time, isBackfilled(sg)),
       when: side === "BUY" ? (cardTentative ? "Abhi badal sakta hai, 09:35 par fix" : lockedPick ? "09:35 par fix" : "Bina A+/A combo") : "09:25 par fix",
-      entry: sg.entry, now, stop: sg.stop_loss, target: sg.target1, nowLabel: "Abhi", targetLabel: "T1", pct: pnlPct(side, sg.entry, now),
+      entry, now, stop: sg.stop_loss, target: sg.target1, nowLabel: "Abhi", targetLabel: "T1", pct: pnlPct(side, entry, now),
       left: brokeSl ? "SL lag chuka" : pastT1 ? "T1 ho gaya" : score == null ? "" : `Score ${Math.round(Number(score))}`, leftBad: brokeSl,
-      right: paperText(paperToday(`TOP ${side}`, sg.symbol)),
+      right: paperText(trade),
     };
   };
   const pickNow = sisPanel.picks.find(x => !x.late) ?? sisPanel.picks[0];
@@ -754,7 +760,7 @@ export default function Home() {
       left: status.text, leftBad: status.tone === "bad", right: pickNow.risk == null ? "" : `Risk ${pickNow.risk.toFixed(2)}%`,
     };
   })();
-  const paperLines = ([["SIS Pehli Pasand", paper, "+0.24R (100 trades)"], ["Top BUY", paper.topBuy, "lagbhag −0.08R (181)"], ["Top SELL", paper.topSell, "lagbhag −0.04R (178)"]] as const)
+  const paperLines = ([["SIS Pehli Pasand", paper, "+0.24R (100 trades)"], ["Top BUY", paper.topBuy, "−0.06R (182)"], ["Top SELL", paper.topSell, "−0.03R (178)"]] as const)
     .map(([name, x, past]) => ({name, trades: name.startsWith("SIS") ? `${x.count} / 30` : String(x.count), avg: x.avg, total: x.count ? x.total : null, past}));
   const swingCount = sisPanel.picks.length + sisPanel.swings.length + sisPanel.nazar.length;
   const tabList: [Tab, string, number | null][] = [["aaj", "Aaj", null], ["signals", "Sab signals", signals.length], ["swing", "SIS aur Swing", swingCount], ["opening", "Opening movers", openingLeaders.length], ["news", "News aur studies", null], ["paper", "Paper record", null]];
@@ -1269,22 +1275,22 @@ export default function Home() {
             ["SIS Pehli Pasand", paper, "+0.24R (100)", "main"],
             ["↳ HARA ✓", paper.withHara, "+0.26R (75)", "sub"],
             ["↳ HARA ✗", paper.noHara, "+0.16R (25)", "sub"],
-            ["Top BUY", paper.topBuy, "lagbhag −0.08R (181)", ""],
-            ["Top SELL", paper.topSell, "lagbhag −0.04R (178)", ""],
+            ["Top BUY", paper.topBuy, "−0.06R (182)", ""],
+            ["Top SELL", paper.topSell, "−0.03R (178)", ""],
           ] as const).map(([name, x, past, cls]) => <div className={`paperSum ${cls}`} role="row" key={name}>
             <strong>{name}</strong><span>{x.count}{cls === "main" ? " / 30" : ""}</span><span>{x.count ? `${Math.round(x.wins / x.count * 100)}%` : "—"}</span>
             <b className={x.avg == null ? "" : x.avg > 0 ? "pos" : "neg"}>{x.avg == null ? "—" : rText(x.avg)}</b><b className={!x.count ? "" : x.total > 0 ? "pos" : "neg"}>{x.count ? rText(x.total) : "—"}</b><span>{past}</span>
           </div>)}
         </div>
         {paper.trades.length > 0 && <div className="paperList">
-          {paper.trades.map(t => <div className={`paperRow${t.late || t.state === "skipped" ? " weak" : ""}`} key={t.key}>
+          {paper.trades.map(t => <div className={`paperRow${t.late || t.oldRule || t.state === "skipped" ? " weak" : ""}`} key={t.key}>
             <span>{t.day.split("-").reverse().join("-")}</span><span>{t.set === "SIS" ? "SIS" : t.set === "TOP BUY" ? "Top BUY" : "Top SELL"}</span><strong>{t.symbol}{t.hara != null && <i className={t.hara ? "pos" : ""}>{t.hara ? "HARA ✓" : "HARA ✗"}</i>}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
             <span>{hmClose(t.barTime)}</span><span>Entry {fmt(t.entry)}</span><span>SL {fmt(t.stop)}</span>
             <b className={t.r == null ? "" : t.r > 0 ? "pos" : "neg"}>{t.r == null ? "—" : rText(t.r)}</b>
-            <span>{t.late ? "Late, gina nahi" : t.state === "closed" ? (t.half ? "Poora · T1 ✓" : "Poora") : t.state === "open" ? "Chal raha / adhoora" : t.state === "skipped" ? "Entry nahi bani" : "Result baaki"}</span>
+            <span>{t.late ? "Late, gina nahi" : t.oldRule ? "Purana rule, gina nahi" : t.state === "closed" ? (t.half ? "Poora · T1 ✓" : "Poora") : t.state === "open" ? "Chal raha / adhoora" : t.state === "skipped" ? "Entry nahi bani" : "Result baaki"}</span>
           </div>)}
         </div>}
-        <div className="deskFoot">Top BUY / Top SELL: faisla 09:35 (BUY) aur 09:25 (SELL) par, entry us waqt ka bhaav (card par signal ka purana bhaav hota hai), SL card wala. Exit: T1 par aadhi quantity band, baaki aadhi ka SL cost par, aur 15:15 par exit. Entry se pehle SL ya T1 lag chuka ho to trade nahi. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
+        <div className="deskFoot">Top BUY / Top SELL: stock 09:35 (BUY) aur 09:25 (SELL) par fix hota hai. Entry signal ke bhaav par: A+ me jis candle par PT, PX aur Morning teeno aa jayein, SELL me PT signal ki candle. SL card wala. Exit: T1 par aadhi quantity band, baaki aadhi ka SL cost par, aur 15:15 par exit. Signal pakka hone se pehle SL ya T1 lag chuka ho to trade nahi. 1 January 2027 se pehle ke Top trades purane rule ke hain (entry 09:35 / 09:25), isliye gine nahi jaate. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
       </section>
 
       <details className="collapsible" open>
