@@ -8,6 +8,7 @@ import { marketBreadth, sectorRotation, selectOpeningLeaders } from "./lib/openi
 import { signalAlignment } from "./lib/signal-alignment";
 import { rankArticleOutlooks } from "./lib/article-outlook";
 import { byScore, levelState } from "./lib/level-hit";
+import { STALE_AFTER, buildTags, priceDelay } from "./lib/signal-tags";
 import { Candidate, TodayCard, TodayView, Tag } from "./today-view";
 import { buildPaper, buildSisPanel, sisStatus, PaperRow, SisItem } from "./lib/sis-panel";
 import { mergeTvSignals, onBrahmosList, buildConfluence, buildAList, aListWarning, dedupeRt, buildCombo, comboRank, SECTOR_CAP, PineRow, PtFull } from "./lib/confluence";
@@ -530,6 +531,7 @@ export default function Home() {
   // Brahmos V9 list = stocks with a Brahmos setup (watch) or a Brahmos signal today. ANY signal on one of them is flagged.
   const bv9 = (symbol: string) => onBrahmosList(confOf(symbol));
   const sisPanel = useMemo(() => buildSisPanel(sisRows), [sisRows]);
+  const signalTags = useMemo(() => buildTags(sisRows), [sisRows]);
   const paper = useMemo(() => buildPaper(paperRows ?? []), [paperRows]);
   const rText = (r: number) => `${r > 0 ? "+" : ""}${r.toFixed(2)}R`;
   // Highlight for any stock that has a SIS / SWING / SIS PEHLI PASAND signal today (shown next to the symbol everywhere).
@@ -545,7 +547,9 @@ export default function Home() {
   const backfilledSymbols = new Set(signals.filter(isBackfilled).map(s => s.symbol));
   const backfillBadge = (symbol: string) => backfilledSymbols.has(symbol)
     ? <span className="backfillBadge" title="App late khuli thi ya Mac so raha tha. Ye PT signal baad me candles se bhara gaya hai: is bhaav par ab trade nahi.">PURANA SIGNAL</span> : null;
-  const bv9Badge = (symbol: string) => <>{backfillBadge(symbol)}{haraBadge(symbol)}{brahmosOnlyBadge(symbol)}{sisBadge(symbol)}</>;
+  const pakkaBadge = (symbol: string) => signalTags.trades.filter(t => t.symbol === symbol).map(t =>
+    <span className={`tTag solo ${t.kind === "PAKKA" ? "pakka" : "top3"}`} title={t.note} key={t.kind + t.side}>{t.kind === "PAKKA" ? "PAKKA" : "TOP 3 VOL"} {t.side} {hmClose(t.at)}</span>);
+  const bv9Badge = (symbol: string) => <>{backfillBadge(symbol)}{pakkaBadge(symbol)}{haraBadge(symbol)}{brahmosOnlyBadge(symbol)}{sisBadge(symbol)}</>;
   const brahmosOnlyBadge = (symbol: string) => {
     const c = confOf(symbol);
     if (!onBrahmosList(c)) return null;
@@ -686,12 +690,17 @@ export default function Home() {
     const out: Tag[] = [];
     const grade = side === "BUY" ? comboOf(symbol)?.grade : undefined;
     if (grade) out.push({text: grade, tone: "gold", title: grade === "A+" ? "PT + PX + Morning teeno BUY" : "PT + PX dono BUY"});
+    const extra = signalTags.of(symbol, side);
+    if (extra.pakka) out.unshift({text: `PAKKA ${hmClose(extra.pakka.at)}`, tone: "pakka", title: `${extra.pakka.note}. Ye ${hmClose(extra.pakka.at)} par pakka hua, signal ke bhaav par nahi. Paper entry ${fmt(extra.pakka.entry)}`});
+    if (extra.top3) out.push({text: "Top 3 Vol", tone: "top3", title: `09:25 par 3 sabse kamzor stock me, bhaari volume. ${extra.top3.note}`});
     const hara = sisPanel.hara.get(symbol)?.find(x => x.side === side);
     if (hara) out.push(hara.ended ? {text: `HARA toota ${hara.ended}`, tone: "muted"} : {text: `HARA ✓${hara.at ? ` ${hmClose(hara.at)}` : ""}`, tone: "hara"});
     const pick = sisPanel.picks.find(x => x.symbol === symbol && x.side === side);
     const swing = sisPanel.swings.find(x => x.symbol === symbol && x.side === side);
     if (pick && !pick.late) out.push({text: "★ SIS", tone: "gold", title: "SIS Pehli Pasand"});
     else if (swing || pick) out.push({text: swing?.sisOk || pick ? "Swing + SIS" : "Swing", tone: "info"});
+    if (extra.calm) out.push({text: "Calm", tone: "info", title: `${extra.calm.note}. Combined V3 nahi, PX ke BUY par`});
+    if (extra.points != null) out.push({text: `${extra.points}/9`, tone: extra.points <= 3 ? "bad" : "muted", title: "9 point score signal ke waqt. 0 se 3 kamzor: 9 mahine me average -0.10R"});
     if (newsBefore(symbol, signalTime)) out.push({text: "News", tone: "news", title: NEWS_TITLE});
     if (old && !allBackfilled) out.push({text: "Purana", tone: "muted", title: "App late khuli thi, ye signal baad me bhara gaya. Is bhaav par ab trade nahi."});
     return out;
@@ -760,19 +769,21 @@ export default function Home() {
       left: status.text, leftBad: status.tone === "bad", right: pickNow.risk == null ? "" : `Risk ${pickNow.risk.toFixed(2)}%`,
     };
   })();
-  const paperLines = ([["SIS Pehli Pasand", paper, "+0.24R (100 trades)"], ["Top BUY", paper.topBuy, "−0.06R (182)"], ["Top SELL", paper.topSell, "−0.03R (178)"]] as const)
-    .map(([name, x, past]) => ({name, trades: name.startsWith("SIS") ? `${x.count} / 30` : String(x.count), avg: x.avg, total: x.count ? x.total : null, past}));
-  const swingCount = sisPanel.picks.length + sisPanel.swings.length + sisPanel.nazar.length;
+  const paperLines = ([["SIS Pehli Pasand", paper, "+0.24R (100 trades)"], ["Top BUY", paper.topBuy, "−0.06R (182)"], ["Top SELL", paper.topSell, "−0.03R (178)"], ["PAKKA", paper.pakka, "+0.23R (93)"], ["Top 3 Vol SELL", paper.top3, "+0.13R (174)"]] as const)
+    .map(([name, x, past]) => ({name, trades: name.startsWith("Top BUY") || name === "Top SELL" ? String(x.count) : `${x.count} / 30`, avg: x.avg, total: x.count ? x.total : null, past}));
+  const swingCount = sisPanel.picks.length + sisPanel.swings.length + sisPanel.nazar.length + signalTags.trades.length;
   const tabList: [Tab, string, number | null][] = [["aaj", "Aaj", null], ["signals", "Sab signals", signals.length], ["swing", "SIS aur Swing", swingCount], ["opening", "Opening movers", openingLeaders.length], ["news", "News aur studies", null], ["paper", "Paper record", null]];
   const marketWord = breadth.label === "BROAD DECLINE" ? "Market kamzor" : breadth.label === "BROAD ADVANCE" ? "Market mazboot" : "Market mila-jula";
-  const live = health.status === "LIVE";
+  const delay = priceDelay(Object.values(livePrices).map(p => p.time), Date.now());
+  const stale = delay != null && delay > STALE_AFTER;
+  const live = health.status === "LIVE" && !stale;
   const oldCount = signals.filter(isBackfilled).length;
 
   return (
     <main className="page">
       <header className="tTop">
         <h1>Prime Scanner</h1>
-        <span className={`tLive${live ? " on" : ""}`} title={health.last_run_at ? "Worker heartbeat " + timeFmt(health.last_run_at) : "No verified worker heartbeat"}>{live ? "Live" : health.status === "IDLE" ? "Market band" : `Worker ${health.status}`}</span>
+        <span className={`tLive${live ? " on" : stale ? " stale" : ""}`} title={health.last_run_at ? "Worker heartbeat " + timeFmt(health.last_run_at) : "No verified worker heartbeat"}>{live ? "Live" : stale ? "Bhaav ruka hua" : health.status === "IDLE" ? "Market band" : `Worker ${health.status}`}</span>
         {breadth.covered > 0 && <div className="tMarket"><span>{marketWord}</span><b className="tUp">{breadth.advances} up</b><span className="tBreadth"><i style={{width: `${breadth.advances / breadth.covered * 100}%`}} /><i style={{width: `${breadth.declines / breadth.covered * 100}%`}} /></span><b className="tDn">{breadth.declines} down</b>
           {rotatingSectors[0] && <span className="tSector">Sabse tez: <b>{rotatingSectors[0].sector.replace(/^NIFTY /, "")} {rotatingSectors[0].change >= 0 ? "+" : ""}{fmt(rotatingSectors[0].change)}%</b></span>}</div>}
         <div className="tTools">
@@ -790,6 +801,7 @@ export default function Home() {
       {hotError && <div className="error" role="alert">{hotError}</div>}
       {preMarketError && <div className="error" role="alert">{preMarketError}</div>}
       {contextError && <div className="error" role="alert">{contextError}</div>}
+      {stale && <div className="tStale" role="alert"><b>Bhaav {Math.floor(delay! / 60)} minute se purana hai.</b> Is par trade mat lijiye, chart par bhaav dekhein. App Upstox se dobara judte hi ye hat jayega.</div>}
       {oldCount > 0 && <div className="tOld"><b>{allBackfilled ? "Ye purane signals hain." : `${oldCount} purane signals hain.`}</b> App late chali ya Mac so raha tha, isliye ye baad me bhare gaye. In entry bhaav par ab trade nahi.</div>}
       {patternFilter !== "ALL" && tab === "aaj" && <div className="tOld">Filter laga hai: {patternOptions.find(option => option.value === patternFilter)?.label}. <button type="button" onClick={() => setPatternFilter("ALL")}>Hatao</button></div>}
       {filter !== "ALL" && tab === "aaj" && <div className="tOld">Sirf {filter} dikh rahe hain. <button type="button" onClick={() => setFilter("ALL")}>Dono dikhao</button></div>}
@@ -1045,6 +1057,22 @@ export default function Home() {
         {sisPanel.picks.length ? sisPanel.picks.map(sisRow) : <div className="deskEmpty">Aaj abhi koi pick nahi. Average 2 din me ek aata hai, 09:30 par.</div>}
       </section>
 
+      <section className="sisWrap" aria-label="PAKKA aur Top 3 Vol">
+        <div className="sisSubHead">PAKKA AUR TOP 3 VOL <small>sirf paper trade. PT list me na ho tab bhi yahan aata hai. Entry tag wale time ka bhaav hai.</small></div>
+        {signalTags.trades.length === 0 ? <div className="tEmpty">Aaj abhi koi nahi. PAKKA 09:20 se 09:45 ke beech aata hai, 9 mahine me 186 me se 68 din aaya. Top 3 Vol 09:25 par.</div> :
+          <div className="tTagList">{signalTags.trades.map(t => {
+            const now = livePrices[t.symbol]?.ltp ?? null, pct = pnlPct(t.side, t.entry, now);
+            const trade = paper.trades.find(x => x.day === todayIso && x.set === t.kind && x.symbol === t.symbol && x.side === t.side);
+            const inPt = signals.some(x => x.symbol === t.symbol && x.signal_type === t.side);
+            return <div key={t.kind + t.symbol + t.side}>
+              <span><strong>{t.symbol}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span><span className={`tTag solo ${t.kind === "PAKKA" ? "pakka" : "top3"}`}>{t.kind === "PAKKA" ? "PAKKA" : "TOP 3 VOL"} {hmClose(t.at)}</span><small>{t.note}{inPt ? "" : " · PT me nahi"}</small></span>
+              <span><small>Entry</small>{fmt(t.entry)}</span><span><small>Abhi</small>{fmt(now)}</span><span><small>SL</small>{fmt(t.stop)}</span><span><small>1R</small>{fmt(t.t1)}</span>
+              <span className={pct == null ? "" : pct > 0 ? "tUp" : "tDn"}><small>Faayda</small>{pct == null ? "—" : `${pct > 0 ? "+" : ""}${fmt(pct)}%`}</span>
+              <span className={trade?.r == null ? "" : trade.r > 0 ? "tUp" : "tDn"}><small>Paper</small>{trade?.r == null ? "—" : rText(trade.r)}{trade?.state === "open" ? " chalu" : ""}</span>
+            </div>;
+          })}</div>}
+      </section>
+
       <details className="collapsible sisWeak" open>
         <summary>Baaki Swing aur SIS ({sisPanel.swings.length + sisPanel.nazar.length}) · sirf dekhne ke liye, backtest me fayda nahi</summary>
         <section className="sisWrap" aria-label="Other swing and SIS signals">
@@ -1277,20 +1305,22 @@ export default function Home() {
             ["↳ HARA ✗", paper.noHara, "+0.16R (25)", "sub"],
             ["Top BUY", paper.topBuy, "−0.06R (182)", ""],
             ["Top SELL", paper.topSell, "−0.03R (178)", ""],
+            ["PAKKA", paper.pakka, "+0.23R (93)", "goal"],
+            ["Top 3 Vol SELL", paper.top3, "+0.13R (174)", "goal"],
           ] as const).map(([name, x, past, cls]) => <div className={`paperSum ${cls}`} role="row" key={name}>
-            <strong>{name}</strong><span>{x.count}{cls === "main" ? " / 30" : ""}</span><span>{x.count ? `${Math.round(x.wins / x.count * 100)}%` : "—"}</span>
+            <strong>{name}</strong><span>{x.count}{cls === "main" || cls === "goal" ? " / 30" : ""}</span><span>{x.count ? `${Math.round(x.wins / x.count * 100)}%` : "—"}</span>
             <b className={x.avg == null ? "" : x.avg > 0 ? "pos" : "neg"}>{x.avg == null ? "—" : rText(x.avg)}</b><b className={!x.count ? "" : x.total > 0 ? "pos" : "neg"}>{x.count ? rText(x.total) : "—"}</b><span>{past}</span>
           </div>)}
         </div>
         {paper.trades.length > 0 && <div className="paperList">
           {paper.trades.map(t => <div className={`paperRow${t.late || t.oldRule || t.state === "skipped" ? " weak" : ""}`} key={t.key}>
-            <span>{t.day.split("-").reverse().join("-")}</span><span>{t.set === "SIS" ? "SIS" : t.set === "TOP BUY" ? "Top BUY" : "Top SELL"}</span><strong>{t.symbol}{t.hara != null && <i className={t.hara ? "pos" : ""}>{t.hara ? "HARA ✓" : "HARA ✗"}</i>}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
+            <span>{t.day.split("-").reverse().join("-")}</span><span>{t.set === "SIS" ? "SIS" : t.set === "TOP BUY" ? "Top BUY" : t.set === "TOP SELL" ? "Top SELL" : t.set === "PAKKA" ? "PAKKA" : "Top 3 Vol"}</span><strong>{t.symbol}{t.hara != null && <i className={t.hara ? "pos" : ""}>{t.hara ? "HARA ✓" : "HARA ✗"}</i>}</strong><span className={`sisSide ${t.side.toLowerCase()}`}>{t.side}</span>
             <span>{hmClose(t.barTime)}</span><span>Entry {fmt(t.entry)}</span><span>SL {fmt(t.stop)}</span>
             <b className={t.r == null ? "" : t.r > 0 ? "pos" : "neg"}>{t.r == null ? "—" : rText(t.r)}</b>
             <span>{t.late ? "Late, gina nahi" : t.oldRule ? "Purana rule, gina nahi" : t.state === "closed" ? (t.half ? "Poora · T1 ✓" : "Poora") : t.state === "open" ? "Chal raha / adhoora" : t.state === "skipped" ? "Entry nahi bani" : "Result baaki"}</span>
           </div>)}
         </div>}
-        <div className="deskFoot">Top BUY / Top SELL: stock 09:35 (BUY) aur 09:25 (SELL) par fix hota hai. Entry signal ke bhaav par: A+ me jis candle par PT, PX aur Morning teeno aa jayein, SELL me PT signal ki candle. SL card wala. Exit: T1 par aadhi quantity band, baaki aadhi ka SL cost par, aur 15:15 par exit. Signal pakka hone se pehle SL ya T1 lag chuka ho to trade nahi. 1 January 2027 se pehle ke Top trades purane rule ke hain (entry 09:35 / 09:25), isliye gine nahi jaate. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai.</div>
+        <div className="deskFoot">Top BUY / Top SELL: stock 09:35 (BUY) aur 09:25 (SELL) par fix hota hai. Entry signal ke bhaav par: A+ me jis candle par PT, PX aur Morning teeno aa jayein, SELL me PT signal ki candle. SL card wala. Exit: T1 par aadhi quantity band, baaki aadhi ka SL cost par, aur 15:15 par exit. Signal pakka hone se pehle SL ya T1 lag chuka ho to trade nahi. 1 January 2027 se pehle ke Top trades purane rule ke hain (entry 09:35 / 09:25), isliye gine nahi jaate. <br />SIS exit: shuru me SL wahi jo Swing ne diya, 1R par SL cost par, phir best bhaav se 1R peeche trail, 15:15 par band. Result app khud likhta hai, isliye app 15:20 tak khula rakhein. April–September me ye average sirf +0.14R tha aur 3 sabse bade winners par tika tha, isliye pehle 30 paper trade. SL se zyada loss gap ya tezi me ho sakta hai. <br />PAKKA aur Top 3 Vol: entry tag wali candle ke close par, SL 0.6% se 2.5% ke beech, exit SIS jaisa. Inme slippage bhi kati hai (entry 0.02%, SL 0.05%). PAKKA isi saal ke data se bana hai, isliye asli nateeja kam ho sakta hai.</div>
       </section>
 
       <details className="collapsible" open>

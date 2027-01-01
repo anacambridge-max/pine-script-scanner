@@ -15,9 +15,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any, Callable
 
+import numpy as np
 import pandas as pd
 import requests
 
+from engine.tags import SLIP_ENTRY, SLIP_STOP
 from engine.sis_swing import FIRST_HM, SisConfig, hara_at_entry, live_events, simulate
 
 IST = "Asia/Kolkata"
@@ -26,7 +28,11 @@ COVERAGE = 0.97
 MIN_OBS = 8
 
 
-def _fetch_v915(key: str, token: str, today: date) -> dict[date, float]:
+SLOTS = 75
+
+
+def _fetch_volumes(key: str, token: str, today: date) -> dict[date, list[float]]:
+    """Volume of every 5m candle per day (index 0 = 09:15). The 9:15 value feeds the rank, the rest the tags."""
     enc = requests.utils.quote(key, safe="")
     url = (f"https://api.upstox.com/v3/historical-candle/{enc}/minutes/5/"
            f"{(today - timedelta(days=1)).isoformat()}/{(today - timedelta(days=20)).isoformat()}")
@@ -38,23 +44,28 @@ def _fetch_v915(key: str, token: str, today: date) -> dict[date, float]:
                 time.sleep(1.5 * (attempt + 1))
                 continue
             r.raise_for_status()
-            out: dict[date, float] = {}
+            out: dict[date, list[float]] = {}
             for c in r.json().get("data", {}).get("candles", []):
                 ts = pd.to_datetime(c[0], utc=True).tz_convert(IST)
-                if ts.hour * 60 + ts.minute == FIRST_HM and len(c) >= 6:
-                    out[ts.date()] = float(c[5])
-            return out
+                slot = (ts.hour * 60 + ts.minute - FIRST_HM) // 5
+                if 0 <= slot < SLOTS and len(c) >= 6:
+                    out.setdefault(ts.date(), [0.0] * SLOTS)[slot] = float(c[5])
+            return {d: v for d, v in out.items() if v[0] > 0}
         except Exception:
             time.sleep(0.8 * (attempt + 1))
     return {}
 
 
+PAPER_KINDS = ("PAKKA", "TOP3")   # new paper sets: same exit as SIS PICK, slippage deducted as well
+
+
 def paper_tag(kind: str, bar_time: Any, entry: float | None, stop: float | None, day: pd.DataFrame, cfg: SisConfig | None = None) -> str:
     """Result of one SIS PICK with the backtest's own exit (1R -> stop at cost, then trail 1R, close 15:15), as note text.
 
-    "paper +0.85R trail" / "paper -1.06R stop" are closed; "paper +0.40R open" still runs (day end decides). R is after 0.06% cost.
+    "paper +0.85R trail" / "paper -1.06R stop" are closed; "paper +0.40R open" still runs (day end decides). R is after 0.06% cost;
+    PAKKA and TOP3 also pay slippage (0.02% at the entry, 0.05% at a stop).
     """
-    if not kind.startswith("SIS PICK") or not entry or not stop or entry == stop or day.empty:
+    if not kind.startswith(("SIS PICK", *PAPER_KINDS)) or not entry or not stop or entry == stop or day.empty:
         return ""
     at = [i for i, t in enumerate(pd.to_datetime(day["ts"])) if t == pd.Timestamp(bar_time)]
     if not at or at[0] >= len(day) - 1:
@@ -65,13 +76,16 @@ def paper_tag(kind: str, bar_time: Any, entry: float | None, stop: float | None,
     if entry <= stop:
         return ""
     r, why, _ = simulate({"o": o, "h": h, "l": l, "c": c}, at[0], entry, stop, cfg or SisConfig())
+    if kind.startswith(PAPER_KINDS):
+        r -= (SLIP_ENTRY + (0 if why == "eod" else SLIP_STOP)) * abs(entry) / (entry - stop)
     return f"paper {r:+.2f}R {'open' if why == 'eod' else why}"
 
 
 class SisBook:
-    def __init__(self, fetch: Callable[[str, str, date], dict[date, float]] = _fetch_v915) -> None:
+    def __init__(self, fetch: Callable[[str, str, date], dict[date, Any]] = _fetch_volumes) -> None:
         self._fetch = fetch
         self.v915: dict[str, dict[date, float]] = {}
+        self.vol_avg: dict[str, np.ndarray] = {}   # mean cumulative volume up to each 5m candle, last 10 days
         self.vr: dict[str, float] = {}
         self.day: date | None = None
         self.loaded_day: date | None = None
@@ -88,7 +102,9 @@ class SisBook:
         try:
             with ThreadPoolExecutor(max_workers=6) as pool:
                 result = list(pool.map(lambda k: (k, self._fetch(k, token, today)), keys))
-            self.v915 = {k: v for k, v in result if v}
+            self.v915 = {k: {d: float(x[0] if isinstance(x, list) else x) for d, x in v.items()} for k, v in result if v}
+            self.vol_avg = {k: np.cumsum([v[d] for d in sorted(v)[-10:]], axis=1).mean(axis=0)
+                            for k, v in result if len(v) >= MIN_OBS and all(isinstance(x, list) for x in v.values())}
             self.vr = {}
             self.day = today
             self.loaded_day = today

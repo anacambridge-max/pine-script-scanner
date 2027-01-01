@@ -14,7 +14,7 @@ export async function GET() {
   const url = new URL(base.replace(/\/$/, "") + "/rest/v1/pine_signals");
   url.searchParams.set("select", columns);
   url.searchParams.set("script", "eq.SIS");
-  url.searchParams.set("kind", 'in.("SIS PICK BUY","SIS PICK SELL","TOP BUY","TOP SELL")');
+  url.searchParams.set("kind", 'in.("SIS PICK BUY","SIS PICK SELL","TOP BUY","TOP SELL","PAKKA BUY","PAKKA SELL","TOP3 SELL")');
   url.searchParams.set("trade_date", `gte.${START}`);
   url.searchParams.set("order", "bar_time.desc");
   url.searchParams.set("limit", "1000");

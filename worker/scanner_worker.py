@@ -324,6 +324,27 @@ class ScannerWorker:
                     return
                 time.sleep(1)
 
+    def _tag_loop(self) -> None:
+        """PAKKA / TOP 3 / 9 point tags 20 s and 80 s after each 5m close, 09:20-10:05. Later the outcome pass keeps them.
+
+        The second pass picks up PT signals and late candles of the same close.
+        """
+        from worker.hot_stocks_config import NSE_HOLIDAYS
+        done: set[tuple] = set()
+        while self.running:
+            try:
+                now = pd.Timestamp.now(tz="Asia/Kolkata")
+                minutes = now.hour * 60 + now.minute
+                step = 0 if minutes % 5 == 0 and now.second >= 20 else 1 if minutes % 5 == 1 and now.second >= 20 else None
+                key = (now.date(), minutes // 5, step)
+                open_day = now.weekday() < 5 and now.date().isoformat() not in NSE_HOLIDAYS
+                if open_day and step is not None and 9 * 60 + 20 <= minutes <= 10 * 60 + 6 and key not in done:
+                    done.add(key)
+                    self.pine.refresh_tags(self.feed.get_histories())
+            except Exception as exc:
+                print(f"[TAG] {exc!r}")
+            time.sleep(5)
+
     def _pine_outcome_loop(self) -> None:
         """Keep the measured outcome of every Pine signal fresh: every 10 minutes in the session, once after 15:16,
         and once at start-up when the market is already closed (so the day's Excel is complete)."""
@@ -857,6 +878,7 @@ class ScannerWorker:
         threading.Thread(target=self._pine_backfill, name="pine-backfill", daemon=True).start()
         threading.Thread(target=self._pine_outcome_loop, name="pine-outcomes", daemon=True).start()
         threading.Thread(target=self._rebuild_today, name="pt-replay", daemon=True).start()
+        threading.Thread(target=self._tag_loop, name="signal-tags", daemon=True).start()
         threading.Thread(target=self._gap_loop, name="gap-repair", daemon=True).start()
 
         # Start D-1 analysis only after the full minute-history seed is ready.
