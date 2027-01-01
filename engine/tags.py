@@ -2,7 +2,7 @@
 
 Backtest: 224 F&O stocks, April-December 2026, 0.06% kharcha + slippage (entry 0.02%, stop 0.05%).
   PAKKA        93 trade, 58% jeet, +0.23R   (1R par SL cost par, phir 1R trail, 15:15)
-  TOP 3 + VOL  SELL 174 trade, 55%, +0.13R  (April-September me lagbhag zero)
+  TOP 3 + VOL  SELL 173 trade, 55%, +0.08R  (April-September me minus, October-December me plus)
   CALM         sirf tag; PX ke BUY par, Akash ke Combined V3 par nahi
   9 point      0-3 kamzor (-0.10R); upar ke score ka fayda pakka nahi
 Sab kuch sirf band ho chuki candle se. `slot` = 5m candle ka number, 0 = 09:15 (09:20 par band).

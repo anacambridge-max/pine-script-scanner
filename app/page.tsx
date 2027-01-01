@@ -769,7 +769,7 @@ export default function Home() {
       left: status.text, leftBad: status.tone === "bad", right: pickNow.risk == null ? "" : `Risk ${pickNow.risk.toFixed(2)}%`,
     };
   })();
-  const paperLines = ([["SIS Pehli Pasand", paper, "+0.24R (100 trades)"], ["Top BUY", paper.topBuy, "−0.06R (182)"], ["Top SELL", paper.topSell, "−0.03R (178)"], ["PAKKA", paper.pakka, "+0.23R (93)"], ["Top 3 Vol SELL", paper.top3, "+0.13R (174)"]] as const)
+  const paperLines = ([["SIS Pehli Pasand", paper, "+0.24R (100 trades)"], ["Top BUY", paper.topBuy, "−0.06R (182)"], ["Top SELL", paper.topSell, "−0.03R (178)"], ["PAKKA", paper.pakka, "+0.23R (93)"], ["Top 3 Vol SELL", paper.top3, "+0.08R (173)"]] as const)
     .map(([name, x, past]) => ({name, trades: name.startsWith("Top BUY") || name === "Top SELL" ? String(x.count) : `${x.count} / 30`, avg: x.avg, total: x.count ? x.total : null, past}));
   const swingCount = sisPanel.picks.length + sisPanel.swings.length + sisPanel.nazar.length + signalTags.trades.length;
   const tabList: [Tab, string, number | null][] = [["aaj", "Aaj", null], ["signals", "Sab signals", signals.length], ["swing", "SIS aur Swing", swingCount], ["opening", "Opening movers", openingLeaders.length], ["news", "News aur studies", null], ["paper", "Paper record", null]];
@@ -1306,7 +1306,7 @@ export default function Home() {
             ["Top BUY", paper.topBuy, "−0.06R (182)", ""],
             ["Top SELL", paper.topSell, "−0.03R (178)", ""],
             ["PAKKA", paper.pakka, "+0.23R (93)", "goal"],
-            ["Top 3 Vol SELL", paper.top3, "+0.13R (174)", "goal"],
+            ["Top 3 Vol SELL", paper.top3, "+0.08R (173)", "goal"],
           ] as const).map(([name, x, past, cls]) => <div className={`paperSum ${cls}`} role="row" key={name}>
             <strong>{name}</strong><span>{x.count}{cls === "main" || cls === "goal" ? " / 30" : ""}</span><span>{x.count ? `${Math.round(x.wins / x.count * 100)}%` : "—"}</span>
             <b className={x.avg == null ? "" : x.avg > 0 ? "pos" : "neg"}>{x.avg == null ? "—" : rText(x.avg)}</b><b className={!x.count ? "" : x.total > 0 ? "pos" : "neg"}>{x.count ? rText(x.total) : "—"}</b><span>{past}</span>
