@@ -40,6 +40,7 @@ from engine.pxs1_confluence import run_pxs1
 from engine.rest_then_run import RTWatch, rt_daily_state, run_rt
 from engine.sis_swing import hara_events
 from worker.sis_book import SisBook, paper_tag
+from worker.tag_book import TagBook, calm_row
 from worker.top_paper import top_rows
 
 NIFTY_KEY = "NSE_INDEX|Nifty 50"
@@ -160,6 +161,7 @@ class PineSignalRunner:
         self._written_day: date | None = None
         self._nifty_busy = False
         self.sis = SisBook()
+        self.tags = TagBook()
         # Supabase writes run on their own thread so a slow network never blocks the feed.
         self._queue: queue.Queue = queue.Queue(maxsize=5000)
         threading.Thread(target=self._writer, daemon=True, name="pine-writer").start()
@@ -301,7 +303,9 @@ class PineSignalRunner:
               today: date, label: str) -> int:
         """Run every Pine port on this stock's 5m frame and queue today's rows. Returns rows queued."""
         rows, _ = self._collect_rows(symbol, instrument_key, stock, daily, nifty, today)
+        return self._queue_rows(rows, symbol, label)
 
+    def _queue_rows(self, rows: list[dict[str, Any]], symbol: str, label: str) -> int:
         fresh = []
         for row in rows:
             key = (row["trade_date"], row["script"], row["symbol"], row["kind"], row["bar_time"])
@@ -330,6 +334,13 @@ class PineSignalRunner:
         for script, runner in (("PXS1", run_pxs1), ("MORNING", run_morning_buy)):
             events = runner(stock, daily, nifty)
             rows.extend(build_rows(script, symbol, events, today))
+        try:  # tags only describe the rows above; they must never stop them
+            self.tags.note_px(today, rows)
+            calm = calm_row(rows, daily)
+            if calm:
+                rows.append(calm)
+        except Exception as exc:
+            print(f"[TAG] calm failed for {symbol}: {exc!r}")
         rows.extend(build_rows("RT", symbol, run_rt(stock, self.rt.get(instrument_key)), today))
         rows.extend(build_rows("BRAHMOS", symbol, run_brahmos(stock, self.brahmos.get(instrument_key), self._nifty_roc), today))
         try:  # SIS / SWING must never break the other scripts
@@ -409,8 +420,25 @@ class PineSignalRunner:
                         rows_out.append({**row, **outcome})
             except Exception as exc:
                 print(f"[PINE] outcome failed for {symbol}: {exc!r}")
-        try:  # paper record of the TOP BUY / TOP SELL cards; must never block the other outcomes
+        signals: list[dict[str, Any]] = []
+        try:
             signals = self.store.get_today_confirmed_signals()
+        except Exception as exc:
+            print(f"[PINE] today's PT signals not read: {exc!r}")
+        try:  # PAKKA / TOP 3 / 9 point; must never block the other outcomes
+            tags = self._tag_rows(frames, signals, today)
+            self._queue_rows(tags, "tags", "outcome pass")
+            for row in tags:
+                if row["entry"] is None or row["symbol"] not in frames:
+                    continue
+                outcome = compute_outcome(row["kind"], pd.Timestamp(row["bar_time"]), row["entry"], row["stop_loss"],
+                                          row["target1"], None, frames[row["symbol"]])
+                if outcome:
+                    paper = paper_tag(row["kind"], row["bar_time"], row["entry"], row["stop_loss"], frames[row["symbol"]])
+                    rows_out.append({**row, **outcome, "note": f"{row['note']} · {paper}" if paper else row["note"]})
+        except Exception as exc:
+            print(f"[TAG] skipped: {exc!r}")
+        try:  # paper record of the TOP BUY / TOP SELL cards; must never block the other outcomes
             for row in top_rows(today, pd.Timestamp.now(tz=IST), signals, rows_out, frames):
                 outcome = compute_outcome(row["kind"], pd.Timestamp(row["bar_time"]), row["entry"], row["stop_loss"],
                                           row["target1"], None, frames[row["symbol"]])
@@ -427,6 +455,33 @@ class PineSignalRunner:
             return 0
         print(f"[PINE] outcomes updated for {len(rows_out)} signal(s)")
         return len(rows_out)
+
+    # ------------------------------------------------------------------ tags
+    def _tag_rows(self, frames: dict[str, pd.DataFrame], signals: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+        """PAKKA, TOP 3 + VOL and 9 point rows of today. Empty until the volume history and NIFTY are there."""
+        if self._daily_day != today or self.sis.loaded_day != today or not self.sis.ready():
+            return []
+        keys = {symbol: key for key, symbol in (self.symbol_map or {}).items()}
+        self.tags.build(today, frames, {s: self.daily[keys[s]] for s in frames if keys.get(s) in self.daily},
+                        {s: self.sis.vol_avg.get(keys[s]) for s in frames if s in keys},
+                        {s: self.sis.rank(keys[s]) for s in frames if s in keys}, self._nifty)
+        return self.tags.rows(signals)
+
+    def refresh_tags(self, histories: dict[str, pd.DataFrame]) -> int:
+        """Live pass right after a 5m candle closed: the cross-stock tags need every stock's candle and a fresh NIFTY."""
+        today = pd.Timestamp.now(tz=IST).date()
+        if self._daily_day != today or self.sis.loaded_day != today:
+            return 0
+        self._fetch_nifty(today)
+        recent = {key: one.tail(400) for key, one in histories.items() if one is not None and not one.empty}
+        self.prime_sis(recent, today)
+        frames = {}
+        for key, one_minute in recent.items():
+            symbol = (self.symbol_map or {}).get(key)
+            stock = self._five_min(one_minute, today) if symbol else None
+            if stock is not None:
+                frames[symbol] = stock[stock["ts"].dt.date == today].reset_index(drop=True)
+        return self._queue_rows(self._tag_rows(frames, self.store.get_today_confirmed_signals(), today), "tags", "tag pass")
 
     def backfill_today(self, histories: dict[str, pd.DataFrame], wait_seconds: int = 240) -> int:
         """Replay today's completed 5m candles through every Pine port once.

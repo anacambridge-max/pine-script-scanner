@@ -124,7 +124,7 @@ export type PaperTrade = {
 // SIS PEHLI PASAND: only 09:30 entries count. TOP BUY / TOP SELL: the first stored pick of the day per side,
 // entered on the signal ("signal entry" in the note). Rows without that are from the older 09:35 / 09:25 entry: listed, not counted.
 // An unfinished day (app closed before 15:15) is never counted.
-export type PaperSet = "SIS" | "TOP BUY" | "TOP SELL";
+export type PaperSet = "SIS" | "TOP BUY" | "TOP SELL" | "PAKKA" | "TOP3";
 export type PaperSum = { count: number; wins: number; total: number; avg: number | null };
 const signalEntry = (row: PaperRow) => /signal entry/i.test(row.note ?? "");
 export function buildPaper(rows: PaperRow[]) {
@@ -133,9 +133,9 @@ export function buildPaper(rows: PaperRow[]) {
   for (const row of [...rows].sort((a, b) => Number(signalEntry(b)) - Number(signalEntry(a)) || a.id - b.id)) {
     const kind = row.kind.toUpperCase();
     const side = sideOf(kind);
-    const set: PaperSet | null = kind.startsWith("SIS PICK") ? "SIS" : kind === "TOP BUY" || kind === "TOP SELL" ? kind : null;
+    const set: PaperSet | null = kind.startsWith("SIS PICK") ? "SIS" : kind === "TOP BUY" || kind === "TOP SELL" ? kind : kind.startsWith("PAKKA ") ? "PAKKA" : kind.startsWith("TOP3 ") ? "TOP3" : null;
     if (!side || !set) continue;
-    if (set !== "SIS") {
+    if (set === "TOP BUY" || set === "TOP SELL") {
       if (taken.has(`${row.trade_date}|${set}`)) continue;
       taken.add(`${row.trade_date}|${set}`);
     }
@@ -144,7 +144,7 @@ export function buildPaper(rows: PaperRow[]) {
     trades.push({
       key: `${row.trade_date}|${set}|${row.symbol}|${side}`, set, day: row.trade_date, symbol: row.symbol, side, barTime: row.bar_time,
       entry: num(row.entry), stop: num(row.stop_loss), late: set === "SIS" && startMinutes(row.bar_time) > 9 * 60 + 25,
-      oldRule: set !== "SIS" && !signalEntry(row), hara: parseSisNote(row.note).hara, half: /T1 half/i.test(row.note ?? ""),
+      oldRule: (set === "TOP BUY" || set === "TOP SELL") && !signalEntry(row), hara: parseSisNote(row.note).hara, half: /T1 half/i.test(row.note ?? ""),
       r: hit && how !== "skip" ? Number(hit[1]) : null,
       state: !hit ? "missing" : how === "skip" ? "skipped" : how !== "open" || row.outcome_status === "FINAL" ? "closed" : "open",
     });
@@ -159,5 +159,6 @@ export function buildPaper(rows: PaperRow[]) {
     trades, ...sum(t => t.set === "SIS"),
     withHara: sum(t => t.set === "SIS" && t.hara === true), noHara: sum(t => t.set === "SIS" && t.hara === false),
     topBuy: sum(t => t.set === "TOP BUY"), topSell: sum(t => t.set === "TOP SELL"),
+    pakka: sum(t => t.set === "PAKKA"), top3: sum(t => t.set === "TOP3"),
   };
 }

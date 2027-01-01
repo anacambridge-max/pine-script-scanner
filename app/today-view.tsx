@@ -3,7 +3,7 @@
 import { ReactNode, useState } from "react";
 import { priceTrack } from "./lib/price-track";
 
-export type Tag = { text: string; tone: "gold" | "hara" | "muted" | "news" | "info" | "bad" | "good"; title?: string };
+export type Tag = { text: string; tone: "gold" | "hara" | "muted" | "news" | "info" | "bad" | "good" | "pakka" | "top3"; title?: string };
 export type TodayCard = {
   kind: "sis" | "buy" | "sell"; title: string; when: string; symbol: string; tags: Tag[];
   entry: number | null; now: number | null; stop: number | null; target: number | null;
